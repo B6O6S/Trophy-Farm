@@ -218,6 +218,12 @@ local function onCharacterAdded(char)
 		
 		safeModeCoroutine = task.spawn(function()
 			task.wait(0.5)
+			
+			-- Pause safe mode timer if currently voting
+			while isCurrentlyVoting do
+				task.wait(0.2)
+			end
+
 			pcall(function()
 				local currentCharacter = LocalPlayer.Character
 				local currentHrp = currentCharacter and currentCharacter:FindFirstChild("HumanoidRootPart")
@@ -225,7 +231,6 @@ local function onCharacterAdded(char)
 					local targetCf = currentHrp.CFrame - Vector3.new(0, 15, 0)
 					currentHrp.CFrame = targetCf
 					
-					-- Spawn temporary platform underneath to prevent falling animation (First Teleport)
 					cleanupSafeModePlatform()
 					activeSafeModePlatform = Instance.new("Part")
 					activeSafeModePlatform.Name = "SafeModeTempPlatform"
@@ -239,11 +244,17 @@ local function onCharacterAdded(char)
 			end)
 
 			while safeModeTimer > 0 and isSafeModeActive do
+				while isCurrentlyVoting do
+					task.wait(0.2)
+				end
 				task.wait(1)
 				safeModeTimer = safeModeTimer - 1
 			end
 			
 			if safeModeTimer <= 0 and isSafeModeActive then
+				while isCurrentlyVoting do
+					task.wait(0.2)
+				end
 				pcall(function()
 					local currentCharacter = LocalPlayer.Character
 					local currentHrp = currentCharacter and currentCharacter:FindFirstChild("HumanoidRootPart")
@@ -252,7 +263,6 @@ local function onCharacterAdded(char)
 						local targetCf = currentHrp.CFrame - Vector3.new(0, 50, 0)
 						currentHrp.CFrame = targetCf
 						
-						-- Spawn temporary platform underneath after the 12.3 second timer teleport
 						cleanupSafeModePlatform()
 						activeSafeModePlatform = Instance.new("Part")
 						activeSafeModePlatform.Name = "SafeModeTempPlatform"
@@ -271,7 +281,6 @@ end
 
 LocalPlayer.CharacterAdded:Connect(onCharacterAdded)
 
--- Cleanup temporary platform when moving away from safe mode / teleporting
 RunService.Heartbeat:Connect(function()
 	if activeSafeModePlatform then
 		local char = LocalPlayer.Character
@@ -684,14 +693,6 @@ local function getSheriff()
 		end
 	end
 	return nil
-end
-
-local function isMurderer()
-	return hasKnifeCheck(LocalPlayer)
-end
-
-local function isSheriff()
-	return hasGunCheck(LocalPlayer) or getSheriff() == LocalPlayer
 end
 
 local function isWhitelisted(p)
@@ -1808,7 +1809,7 @@ local function shootMurdererInstantly(targetPart, currentPing, currentFps)
 
 		local murdPlayer = getMurd()
 		if murdPlayer and murdPlayer.Character then
-			camera.CameraSubject = murdPlayer.Character:FindFirstChildWhichIsA("Humanoid") or murdPlayer.Character.PrimaryPart
+			camera.CameraSubject = murdPlayer.Character:FindFirstChildOfClass("Humanoid") or murdPlayer.Character.PrimaryPart
 		end
 
 		local gun = character:FindFirstChild("Gun")
@@ -2201,7 +2202,10 @@ task.spawn(function()
 								hum:ChangeState(Enum.HumanoidStateType.Dead)
 								hum.Health = 0
 							end
-							task.delay(0.2, function() isScriptTeleporting = false end)
+							task.delay(0.2, function()
+								isScriptTeleporting = false
+								isCurrentlyVoting = false
+							end)
 						end
 					end
 				else
@@ -2220,6 +2224,42 @@ end)
 --------------------------------------------------------
 RunService.Heartbeat:Connect(function(dt)
 	local character, rootPart, humanoid = getCharacterParts()
+
+	-- Dynamic Status Determination
+	if statusLabel then
+		if isCurrentlyVoting then
+			statusLabel.Text = "Status: Auto Voting"
+		elseif isFarmingActive then
+			local containers = getCoinContainers()
+			local activeCoinCount = 0
+			for _, container in ipairs(containers) do
+				local coinFolder = container:FindFirstChild("CoinFolder") or container
+				for _, desc in ipairs(coinFolder:GetDescendants()) do
+					if isTargetCoin(desc) and not isCoinFading(desc) then
+						activeCoinCount = activeCoinCount + 1
+					end
+				end
+			end
+
+			if isBagFull then
+				if isAutoKillAllActive and hasKnife() then
+					statusLabel.Text = "Status: Killing All"
+				elseif isShootMurdererActive and hasGun() then
+					statusLabel.Text = "Status: Shooting Murderer"
+				elseif isAutoFlingMurdererActive then
+					statusLabel.Text = "Status: Flinging Murderer"
+				else
+					statusLabel.Text = "Status: Safe Zone (Bag Full)"
+				end
+			elseif activeCoinCount > 0 then
+				statusLabel.Text = "Status: Farming"
+			else
+				statusLabel.Text = "Status: Waiting for coins"
+			end
+		else
+			statusLabel.Text = "Status: Idle / Ready"
+		end
+	end
 
 	if isAutoGrabGunActive and not hasGun() and not hasKnife() and rootPart then
 		pcall(function()
