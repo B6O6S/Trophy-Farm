@@ -80,12 +80,12 @@ zanwahText.TextTransparency = 1
 zanwahText.ZIndex = 4
 zanwahText.Parent = titleContainer
 
--- "HUB" (Orange background box, Black text)
+-- "HUB" (Ice blue background box, Black text)
 local hubBox = Instance.new("Frame")
 hubBox.Name = "HubBox"
 hubBox.Size = UDim2.new(0.5, 0, 1, 0)
 hubBox.Position = UDim2.new(0.5, 0, 0, 0)
-hubBox.BackgroundColor3 = Color3.fromRGB(255, 120, 0) -- Orange background
+hubBox.BackgroundColor3 = Color3.fromRGB(98, 164, 206) -- Ice blue background
 hubBox.BackgroundTransparency = 1 -- Fades in
 hubBox.BorderSizePixel = 0
 hubBox.ZIndex = 3
@@ -107,18 +107,18 @@ hubText.TextTransparency = 1
 hubText.ZIndex = 4
 hubText.Parent = hubBox
 
--- Floating Pumpkin Emoji (Outside the box, no background)
-local pumpkinLabel = Instance.new("TextLabel")
-pumpkinLabel.Name = "PumpkinLabel"
-pumpkinLabel.Size = UDim2.new(0, 40, 1, 0)
-pumpkinLabel.Position = UDim2.new(1, 6, 0, 0)
-pumpkinLabel.BackgroundTransparency = 1
-pumpkinLabel.Font = Enum.Font.GothamBlack
-pumpkinLabel.Text = "🎃"
-pumpkinLabel.TextSize = 26
-pumpkinLabel.TextTransparency = 1
-pumpkinLabel.ZIndex = 4
-pumpkinLabel.Parent = titleContainer
+-- Floating Snowflake Emoji (Outside the box, no background)
+local snowflakeLabel = Instance.new("TextLabel")
+snowflakeLabel.Name = "SnowflakeLabel"
+snowflakeLabel.Size = UDim2.new(0, 40, 1, 0)
+snowflakeLabel.Position = UDim2.new(1, 6, 0, 0)
+snowflakeLabel.BackgroundTransparency = 1
+snowflakeLabel.Font = Enum.Font.GothamBlack
+snowflakeLabel.Text = "❄️"
+snowflakeLabel.TextSize = 26
+snowflakeLabel.TextTransparency = 1
+snowflakeLabel.ZIndex = 4
+snowflakeLabel.Parent = titleContainer
 
 -- 5. Loading Bar Background Frame
 local loadBg = Instance.new("Frame")
@@ -139,7 +139,7 @@ loadBgCorner.Parent = loadBg
 local loadFill = Instance.new("Frame")
 loadFill.Name = "LoadFill"
 loadFill.Size = UDim2.new(0, 0, 1, 0)
-loadFill.BackgroundColor3 = Color3.fromRGB(255, 120, 0)
+loadFill.BackgroundColor3 = Color3.fromRGB(98, 164, 206)
 loadFill.BorderSizePixel = 0
 loadFill.ZIndex = 4
 loadFill.Parent = loadBg
@@ -207,14 +207,14 @@ task.spawn(function()
 
 	task.wait(0.3)
 
-	-- STEP 2: Show Connected Name & Pumpkin second (Volume 2)
+	-- STEP 2: Show Connected Name & Snowflake second (Volume 2)
 	playSound(72264591133889, 2)
 	TweenService:Create(zanwahText, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {TextTransparency = 0}):Play()
 	TweenService:Create(hubBox, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundTransparency = 0}):Play()
 	TweenService:Create(hubText, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {TextTransparency = 0}):Play()
-	local pumpkinTween = TweenService:Create(pumpkinLabel, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {TextTransparency = 0})
-	pumpkinTween:Play()
-	pumpkinTween.Completed:Wait()
+	local snowflakeTween = TweenService:Create(snowflakeLabel, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {TextTransparency = 0})
+	snowflakeTween:Play()
+	snowflakeTween.Completed:Wait()
 
 	task.wait(0.3)
 
@@ -228,19 +228,19 @@ task.spawn(function()
 	local startTime = tick()
 	while tick() - startTime < loadDuration do
 		local alpha = math.clamp((tick() - startTime) / loadDuration, 0, 1)
-		local easedAlpha = math.sin(alpha * math.pi / 2) 
+		local easedAlpha = math.sin(alpha * math.pi / 2)
 		loadFill.Size = UDim2.new(easedAlpha, 0, 1, 0)
 		percentLabel.Text = "Loading... " .. math.floor(easedAlpha * 100) .. "%"
 		task.wait()
 	end
-	
+
 	-- 100% Full -> Turn Green and say "Done!"
 	loadFill.Size = UDim2.new(1, 0, 1, 0)
 	percentLabel.Text = "Done!"
-	
+
 	TweenService:Create(loadFill, TweenInfo.new(0.3), {BackgroundColor3 = Color3.fromRGB(46, 204, 113)}):Play()
 	TweenService:Create(percentLabel, TweenInfo.new(0.3), {TextColor3 = Color3.fromRGB(46, 204, 113)}):Play()
-	
+
 	task.wait(0.6)
 
 	-- Fade out loading bar & text smoothly
@@ -251,7 +251,7 @@ task.spawn(function()
 
 	-- STEP 4: Drop Custom Sound (Volume 5) & Flash Red Arabic Text ("يلعن سمير يا شيخ")
 	playSound(79823379606976, 5)
-	
+
 	arabicLabel.TextSize = 14
 	local arabicTweenIn = TweenService:Create(arabicLabel, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {TextTransparency = 0, TextSize = 24})
 	arabicTweenIn:Play()
@@ -266,7 +266,7 @@ task.spawn(function()
 	TweenService:Create(zanwahText, fadeOutInfo, {TextTransparency = 1}):Play()
 	TweenService:Create(hubBox, fadeOutInfo, {BackgroundTransparency = 1}):Play()
 	TweenService:Create(hubText, fadeOutInfo, {TextTransparency = 1}):Play()
-	TweenService:Create(pumpkinLabel, fadeOutInfo, {TextTransparency = 1}):Play()
+	TweenService:Create(snowflakeLabel, fadeOutInfo, {TextTransparency = 1}):Play()
 	local finalOut = TweenService:Create(arabicLabel, fadeOutInfo, {TextTransparency = 1})
 	finalOut:Play()
 	finalOut.Completed:Wait()
