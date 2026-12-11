@@ -9,15 +9,46 @@ end
 local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
+local StarterGui = game:GetService("StarterGui")
 local SoundService = game:GetService("SoundService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Create ScreenGui
+-- Save toggleable CoreGui states and hide them during the intro
+local coreGuiTypes = {
+	Enum.CoreGuiType.Chat,
+	Enum.CoreGuiType.PlayerList,
+	Enum.CoreGuiType.Backpack,
+	Enum.CoreGuiType.Health,
+	Enum.CoreGuiType.EmotesMenu,
+	Enum.CoreGuiType.SelfView
+}
+local previousCoreGuiState = {}
+
+local function setIntroCoreGuiHidden(hidden)
+	for _, guiType in ipairs(coreGuiTypes) do
+		local ok = pcall(function()
+			if hidden then
+				previousCoreGuiState[guiType] = StarterGui:GetCoreGuiEnabled(guiType)
+				StarterGui:SetCoreGuiEnabled(guiType, false)
+			elseif previousCoreGuiState[guiType] ~= nil then
+				StarterGui:SetCoreGuiEnabled(guiType, previousCoreGuiState[guiType])
+			end
+		end)
+		if not ok then
+			-- Ignore types not supported in the current place/context
+		end
+	end
+end
+
+setIntroCoreGuiHidden(true)
+
+-- Create ScreenGui at maximum DisplayOrder so it sits above other ScreenGuis
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "ZanwahHubIntro"
 screenGui.IgnoreGuiInset = true
+screenGui.DisplayOrder = 2147483647
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local success = pcall(function()
@@ -34,7 +65,7 @@ fadeFrame.Size = UDim2.new(1, 0, 1, 0)
 fadeFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 fadeFrame.BackgroundTransparency = 1 -- Starts invisible
 fadeFrame.BorderSizePixel = 0
-fadeFrame.ZIndex = 1
+fadeFrame.ZIndex = 100
 fadeFrame.Parent = screenGui
 
 -- 2. Main Container (Centers everything smoothly)
@@ -43,7 +74,7 @@ mainContainer.Name = "MainContainer"
 mainContainer.Size = UDim2.new(0, 400, 0, 350)
 mainContainer.Position = UDim2.new(0.5, -200, 0.5, -175)
 mainContainer.BackgroundTransparency = 1
-mainContainer.ZIndex = 2
+mainContainer.ZIndex = 101
 mainContainer.Parent = screenGui
 
 -- 3. Image Logo (No background frame)
@@ -54,7 +85,7 @@ imageLabel.Position = UDim2.new(0.5, -55, 0, 0)
 imageLabel.BackgroundTransparency = 1
 imageLabel.Image = "rbxassetid://80674954032968"
 imageLabel.ImageTransparency = 1
-imageLabel.ZIndex = 3
+imageLabel.ZIndex = 102
 imageLabel.Parent = mainContainer
 
 -- 4. Title Container ("ZANWAH HUB")
@@ -63,7 +94,7 @@ titleContainer.Name = "TitleContainer"
 titleContainer.Size = UDim2.new(0, 240, 0, 45)
 titleContainer.Position = UDim2.new(0.5, -120, 0, 135)
 titleContainer.BackgroundTransparency = 1
-titleContainer.ZIndex = 3
+titleContainer.ZIndex = 102
 titleContainer.Parent = mainContainer
 
 -- "ZANWAH" (No background, pure white text)
@@ -77,7 +108,7 @@ zanwahText.Text = "ZANWAH"
 zanwahText.TextColor3 = Color3.fromRGB(255, 255, 255) -- White Text
 zanwahText.TextSize = 22
 zanwahText.TextTransparency = 1
-zanwahText.ZIndex = 4
+zanwahText.ZIndex = 103
 zanwahText.Parent = titleContainer
 
 -- "HUB" (Ice blue background box, Black text)
@@ -88,7 +119,7 @@ hubBox.Position = UDim2.new(0.5, 0, 0, 0)
 hubBox.BackgroundColor3 = Color3.fromRGB(98, 164, 206) -- Ice blue background
 hubBox.BackgroundTransparency = 1 -- Fades in
 hubBox.BorderSizePixel = 0
-hubBox.ZIndex = 3
+hubBox.ZIndex = 102
 hubBox.Parent = titleContainer
 
 local hubCorner = Instance.new("UICorner")
@@ -104,7 +135,7 @@ hubText.Text = "HUB"
 hubText.TextColor3 = Color3.fromRGB(0, 0, 0) -- Black text
 hubText.TextSize = 22
 hubText.TextTransparency = 1
-hubText.ZIndex = 4
+hubText.ZIndex = 103
 hubText.Parent = hubBox
 
 -- Floating Snowflake Emoji (Outside the box, no background)
@@ -117,7 +148,7 @@ snowflakeLabel.Font = Enum.Font.GothamBlack
 snowflakeLabel.Text = "❄️"
 snowflakeLabel.TextSize = 26
 snowflakeLabel.TextTransparency = 1
-snowflakeLabel.ZIndex = 4
+snowflakeLabel.ZIndex = 103
 snowflakeLabel.Parent = titleContainer
 
 -- 5. Loading Bar Background Frame
@@ -128,7 +159,7 @@ loadBg.Position = UDim2.new(0.5, -140, 0, 195)
 loadBg.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
 loadBg.BackgroundTransparency = 1
 loadBg.BorderSizePixel = 0
-loadBg.ZIndex = 3
+loadBg.ZIndex = 102
 loadBg.Parent = mainContainer
 
 local loadBgCorner = Instance.new("UICorner")
@@ -141,7 +172,7 @@ loadFill.Name = "LoadFill"
 loadFill.Size = UDim2.new(0, 0, 1, 0)
 loadFill.BackgroundColor3 = Color3.fromRGB(98, 164, 206)
 loadFill.BorderSizePixel = 0
-loadFill.ZIndex = 4
+loadFill.ZIndex = 103
 loadFill.Parent = loadBg
 
 local loadFillCorner = Instance.new("UICorner")
@@ -159,7 +190,7 @@ percentLabel.Text = "Loading... 0%"
 percentLabel.TextColor3 = Color3.fromRGB(150, 150, 170)
 percentLabel.TextSize = 13
 percentLabel.TextTransparency = 1
-percentLabel.ZIndex = 3
+percentLabel.ZIndex = 102
 percentLabel.Parent = mainContainer
 
 -- 6. Custom Arabic Text ("يلعن سمير يا شيخ" - Colored Red)
@@ -173,7 +204,7 @@ arabicLabel.Text = "يلعن سمير يا شيخ"
 arabicLabel.TextColor3 = Color3.fromRGB(255, 50, 50) -- Pure Red Text
 arabicLabel.TextSize = 22
 arabicLabel.TextTransparency = 1
-arabicLabel.ZIndex = 3
+arabicLabel.ZIndex = 102
 arabicLabel.Parent = mainContainer
 
 -- Sound Helper Function with custom volume support
@@ -271,6 +302,7 @@ task.spawn(function()
 	finalOut:Play()
 	finalOut.Completed:Wait()
 
-	-- Clean up UI instance entirely
+	-- Restore CoreGui and clean up UI instance entirely
+	setIntroCoreGuiHidden(false)
 	screenGui:Destroy()
 end)
