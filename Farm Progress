@@ -1,23 +1,133 @@
-
---// Optimized Candy Collection Timer
+--// Optimized Collection Timer + Smallest Map Auto-Vote
 --// Delta Executor
 
 local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local localPlayer = Players.LocalPlayer
+if not localPlayer then return end
 
 local Remote = ReplicatedStorage
-    :WaitForChild("Remotes")
-    :WaitForChild("Gameplay")
-    :WaitForChild("CoinCollected")
+	:WaitForChild("Remotes")
+	:WaitForChild("Gameplay")
+	:WaitForChild("CoinCollected")
 
 local Environment = (getgenv and getgenv()) or _G
 
 --// Cleanup previous execution
 if Environment.ZanwahCandyCleanup then
-    pcall(Environment.ZanwahCandyCleanup)
+	pcall(Environment.ZanwahCandyCleanup)
+end
+
+local Running = true
+local TrackedTypes = {
+	Candy = true,
+	Coin = true,
+	Token = true,
+	Beachballs = true,
+	Beachball = true,
+}
+
+local AccentColor = Color3.fromRGB(98, 164, 206)
+local CompletedColor = Color3.fromRGB(0, 220, 80)
+local IconAssetId = "rbxassetid://73114502866609"
+
+--// Auto-Vote Settings (Smallest Map)
+local DEAD = Enum.HumanoidStateType.Dead
+local RUNNING = Enum.HumanoidStateType.Running
+local OFFSET = Vector3.new(0, 1, 0)
+local PAD_NAMES = { "VotePad1", "VotePad2", "VotePad3" }
+local MAX_VOTES = 0 -- 0 = infinite
+local HOLD_DURATION = 0.3 -- Must stay on pad for 0.3s before resetting
+
+local ORDER = {
+	"Manor",
+	"House 2",
+	"Office 3",
+	"Hospital 3",
+	"Bank 2",
+	"Vampire's Castle",
+	"Mansion 2",
+	"WorkPlace",
+	"Hotel 2",
+	"Farm House",
+	"Police Station",
+	"Factory",
+	"Bio Lab",
+	"Research Facility",
+	"Mil Base",
+}
+
+local N = #ORDER
+
+local function normalize(s)
+	s = string.lower(tostring(s or "")):gsub("-", " "):gsub("%s+", " ")
+	return s:match("^%s*(.-)%s*$")
+end
+
+local function stripParen(s)
+	local p = string.find(s, " (", 1, true)
+	return p and s:sub(1, p - 1) or s
+end
+
+local RANK_SMALL, BASE, SHORT = {}, {}, {}
+for i, name in ipairs(ORDER) do
+	local full = normalize(name)
+	local base = stripParen(full)
+	RANK_SMALL[full] = i
+	if not RANK_SMALL[base] then
+		RANK_SMALL[base] = i + 0.05
+	end
+	BASE[i] = base
+	SHORT[i] = base:match("^(.-)%s+%d+$") or base
+end
+
+local function computeSmallRank(raw)
+	local low = normalize(raw)
+	if low == "" then
+		return N * 2 + 1
+	end
+	if RANK_SMALL[low] then
+		return RANK_SMALL[low]
+	end
+
+	local clean = stripParen(low)
+	for i = 1, N do
+		if clean == BASE[i] then
+			return i + 0.1
+		end
+	end
+	for i = 1, N do
+		local b = BASE[i]
+		local nxt = clean:sub(#b + 1, #b + 1)
+		if clean:sub(1, #b) == b and (nxt == "" or nxt == " ") then
+			return i + 0.2
+		end
+	end
+	for i = 1, N do
+		if clean == SHORT[i] then
+			return i + 0.3
+		end
+	end
+	for i = 1, N do
+		if string.find(clean, BASE[i], 1, true) then
+			return N + i
+		end
+	end
+
+	return N * 2 + 1
+end
+
+local rankCache = {}
+local function getSmallRank(raw)
+	local cached = rankCache[raw]
+	if cached == nil then
+		cached = computeSmallRank(raw)
+		rankCache[raw] = cached
+	end
+	return cached
 end
 
 local Connections = {}
@@ -27,8 +137,8 @@ local Finished = false
 local TimerVersion = 0
 
 local function Track(connection)
-    table.insert(Connections, connection)
-    return connection
+	table.insert(Connections, connection)
+	return connection
 end
 
 --// Create GUI
@@ -37,7 +147,7 @@ if not playerGui then return end
 
 local oldGui = playerGui:FindFirstChild("ZanwahRoundTimerGui")
 if oldGui then
-    oldGui:Destroy()
+	oldGui:Destroy()
 end
 
 local timerGui = Instance.new("ScreenGui")
@@ -48,7 +158,7 @@ timerGui.IgnoreGuiInset = true
 timerGui.Parent = playerGui
 
 local roundTimerGuiBox = Instance.new("Frame")
-roundTimerGuiBox.Size = UDim2.new(0, 230, 0, 75)
+roundTimerGuiBox.Size = UDim2.new(0, 230, 0, 92)
 roundTimerGuiBox.Position = UDim2.new(0.5, -115, 0, 10)
 roundTimerGuiBox.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 roundTimerGuiBox.BackgroundTransparency = 0.1
@@ -59,14 +169,14 @@ roundTimerGuiBox.Parent = timerGui
 Instance.new("UICorner", roundTimerGuiBox).CornerRadius = UDim.new(0, 12)
 
 local timerStroke = Instance.new("UIStroke")
-timerStroke.Color = Color3.fromRGB(255, 140, 0)
+timerStroke.Color = AccentColor
 timerStroke.Thickness = 1.5
 timerStroke.Parent = roundTimerGuiBox
 
 local roundTimerLabel = Instance.new("TextLabel")
 roundTimerLabel.Name = "TimerTextLabel"
-roundTimerLabel.Size = UDim2.new(1, 0, 0, 35)
-roundTimerLabel.Position = UDim2.new(0, 0, 0, 4)
+roundTimerLabel.Size = UDim2.new(1, -12, 0, 24)
+roundTimerLabel.Position = UDim2.new(0, 6, 0, 4)
 roundTimerLabel.BackgroundTransparency = 1
 roundTimerLabel.Text = "Time: 0s"
 roundTimerLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -80,9 +190,33 @@ timerLabelStroke.Color = Color3.fromRGB(0, 0, 0)
 timerLabelStroke.Thickness = 1.5
 timerLabelStroke.Parent = roundTimerLabel
 
+local autoVoteLabel = Instance.new("TextLabel")
+autoVoteLabel.Name = "AutoVoteStatusLabel"
+autoVoteLabel.Size = UDim2.new(1, -16, 0, 18)
+autoVoteLabel.Position = UDim2.new(0, 8, 0, 28)
+autoVoteLabel.BackgroundTransparency = 1
+autoVoteLabel.Text = "Vote: Scanning..."
+autoVoteLabel.TextColor3 = Color3.fromRGB(190, 225, 245)
+autoVoteLabel.TextSize = 11
+autoVoteLabel.Font = Enum.Font.GothamMedium
+autoVoteLabel.TextTruncate = Enum.TextTruncate.AtEnd
+autoVoteLabel.TextXAlignment = Enum.TextXAlignment.Center
+autoVoteLabel.Parent = roundTimerGuiBox
+
+local autoVoteStroke = Instance.new("UIStroke")
+autoVoteStroke.Color = Color3.fromRGB(0, 0, 0)
+autoVoteStroke.Thickness = 1.2
+autoVoteStroke.Parent = autoVoteLabel
+
+local function setVoteStatus(text)
+	if autoVoteLabel and autoVoteLabel.Parent then
+		autoVoteLabel.Text = "Vote: " .. tostring(text)
+	end
+end
+
 local barBackground = Instance.new("Frame")
 barBackground.Size = UDim2.new(1, -24, 0, 18)
-barBackground.Position = UDim2.new(0, 12, 0, 46)
+barBackground.Position = UDim2.new(0, 12, 0, 56)
 barBackground.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
 barBackground.BorderSizePixel = 0
 barBackground.ClipsDescendants = true
@@ -98,7 +232,7 @@ barBackgroundStroke.Parent = barBackground
 
 local bar = Instance.new("Frame")
 bar.Size = UDim2.new(0, 0, 1, 0)
-bar.BackgroundColor3 = Color3.fromRGB(255, 140, 0)
+bar.BackgroundColor3 = AccentColor
 bar.BorderSizePixel = 0
 bar.Parent = barBackground
 
@@ -121,7 +255,7 @@ listLayout.Parent = contentHolder
 local candyImageInsideBar = Instance.new("ImageLabel")
 candyImageInsideBar.Size = UDim2.new(0, 16, 0, 16)
 candyImageInsideBar.BackgroundTransparency = 1
-candyImageInsideBar.Image = "rbxassetid://120528163401643"
+candyImageInsideBar.Image = IconAssetId
 candyImageInsideBar.ScaleType = Enum.ScaleType.Fit
 candyImageInsideBar.LayoutOrder = 1
 candyImageInsideBar.Parent = contentHolder
@@ -144,110 +278,111 @@ candiesTextStroke.Parent = candiesCountInsideLabel
 
 --// Progress animation
 local function AnimateBar(progress)
-    if CurrentTween then
-        CurrentTween:Cancel()
-    end
+	if CurrentTween then
+		CurrentTween:Cancel()
+	end
 
-    CurrentTween = TweenService:Create(
-        bar,
-        TweenInfo.new(
-            0.2,
-            Enum.EasingStyle.Quad,
-            Enum.EasingDirection.Out
-        ),
-        {
-            Size = UDim2.new(progress, 0, 1, 0)
-        }
-    )
+	CurrentTween = TweenService:Create(
+		bar,
+		TweenInfo.new(
+			0.2,
+			Enum.EasingStyle.Quad,
+			Enum.EasingDirection.Out
+		),
+		{
+			Size = UDim2.new(progress, 0, 1, 0)
+		}
+	)
 
-    CurrentTween:Play()
+	CurrentTween:Play()
 end
 
 --// Reset counter
 local function ResetCounter()
-    TimerVersion += 1
+	TimerVersion += 1
 
-    StartTime = nil
-    Finished = false
+	StartTime = nil
+	Finished = false
 
-    roundTimerLabel.Text = "Time: 0s"
-    candiesCountInsideLabel.Text = "0 / 50"
+	roundTimerLabel.Text = "Time: 0s"
+	candiesCountInsideLabel.Text = "0 / 50"
 
-    bar.BackgroundColor3 = Color3.fromRGB(255, 140, 0)
-    timerStroke.Color = Color3.fromRGB(255, 140, 0)
+	bar.BackgroundColor3 = AccentColor
+	timerStroke.Color = AccentColor
 
-    AnimateBar(0)
+	AnimateBar(0)
 end
 
 --// Timer
 local function StartTimer()
-    if StartTime or Finished then return end
+	if StartTime or Finished then return end
 
-    StartTime = os.clock()
-    TimerVersion += 1
+	StartTime = os.clock()
+	TimerVersion += 1
 
-    local version = TimerVersion
+	local version = TimerVersion
 
-    task.spawn(function()
-        while timerGui.Parent
-            and version == TimerVersion
-            and not Finished do
+	task.spawn(function()
+		while Running
+			and timerGui.Parent
+			and version == TimerVersion
+			and not Finished do
 
-            task.wait(1)
+			task.wait(1)
 
-            if version ~= TimerVersion or Finished then
-                break
-            end
+			if not Running or version ~= TimerVersion or Finished then
+				break
+			end
 
-            local elapsed = math.floor(os.clock() - StartTime)
-            roundTimerLabel.Text = string.format("Time: %ds", elapsed)
-        end
-    end)
+			local elapsed = math.floor(os.clock() - StartTime)
+			roundTimerLabel.Text = string.format("Time: %ds", elapsed)
+		end
+	end)
 end
 
---// Update candy
-local function UpdateCandy(amount, maximum)
-    amount = tonumber(amount) or 0
-    maximum = math.max(tonumber(maximum) or 50, 1)
-    amount = math.clamp(amount, 0, maximum)
+--// Update count
+local function UpdateCount(amount, maximum)
+	amount = tonumber(amount) or 0
+	maximum = math.max(tonumber(maximum) or 50, 1)
+	amount = math.clamp(amount, 0, maximum)
 
-    if Finished then return end
+	if Finished then return end
 
-    -- Start on first candy
-    if amount > 0 and not StartTime then
-        StartTimer()
-    end
+	-- Start on first pickup
+	if amount > 0 and not StartTime then
+		StartTimer()
+	end
 
-    -- Full collection
-    if amount >= maximum then
-        Finished = true
+	-- Full collection
+	if amount >= maximum then
+		Finished = true
 
-        local finalTime = math.floor(os.clock() - StartTime)
+		local finalTime = StartTime and math.floor(os.clock() - StartTime) or 0
 
-        roundTimerLabel.Text = string.format("FULL - %ds", finalTime)
-        candiesCountInsideLabel.Text = "FULL"
+		roundTimerLabel.Text = string.format("FULL - %ds", finalTime)
+		candiesCountInsideLabel.Text = "FULL"
 
-        bar.BackgroundColor3 = Color3.fromRGB(0, 220, 80)
-        timerStroke.Color = Color3.fromRGB(0, 220, 80)
+		bar.BackgroundColor3 = CompletedColor
+		timerStroke.Color = CompletedColor
 
-        AnimateBar(1)
-        return
-    end
+		AnimateBar(1)
+		return
+	end
 
-    candiesCountInsideLabel.Text = string.format(
-        "%d / %d",
-        amount,
-        maximum
-    )
+	candiesCountInsideLabel.Text = string.format(
+		"%d / %d",
+		amount,
+		maximum
+	)
 
-    AnimateBar(amount / maximum)
+	AnimateBar(amount / maximum)
 end
 
 --// Remote listener
 Track(Remote.OnClientEvent:Connect(function(coinType, amount, maximum)
-    if coinType == "Candy" then
-        UpdateCandy(amount, maximum)
-    end
+	if TrackedTypes[coinType] then
+		UpdateCount(amount, maximum)
+	end
 end))
 
 --// Respawn reset
@@ -256,20 +391,231 @@ Track(localPlayer.CharacterAdded:Connect(ResetCounter))
 --// Initial reset
 ResetCounter()
 
+--// Smallest Map Auto-Vote Helpers
+local function findTrigger(pad)
+	local direct = pad:FindFirstChild("Pad")
+	if direct and direct:IsA("BasePart") then
+		return direct
+	end
+	for _, child in ipairs(pad:GetDescendants()) do
+		if child:IsA("BasePart") and string.find(string.lower(child.Name), "detector", 1, true) then
+			return child
+		end
+	end
+	if pad:IsA("BasePart") then return pad end
+	if pad:IsA("Model") and pad.PrimaryPart then return pad.PrimaryPart end
+	return pad:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function getOpenPads()
+	local open = {}
+	local lobby = Workspace:FindFirstChild("Lobby")
+	local folder = lobby and lobby:FindFirstChild("VotePads")
+
+	if folder then
+		for _, name in ipairs(PAD_NAMES) do
+			local pad = folder:FindFirstChild(name)
+			local trigger = pad and findTrigger(pad)
+			local gui = pad and pad:FindFirstChild("VoteInfoGui")
+			local container = gui and gui:FindFirstChild("Container")
+			local label = container and container:FindFirstChild("MapName")
+			if trigger and label and (not gui or gui.Enabled ~= false) and tostring(label.Text) ~= "" then
+				table.insert(open, {
+					trigger = trigger,
+					gui = gui,
+					map = tostring(label.Text),
+					rank = getSmallRank(label.Text),
+				})
+			end
+		end
+	end
+
+	if #open == 0 then
+		local regularLobby = Workspace:FindFirstChild("RegularLobby")
+		local containers = {}
+		if regularLobby then
+			table.insert(containers, regularLobby)
+			local icons = regularLobby:FindFirstChild("VoteIcons")
+			if icons then table.insert(containers, icons) end
+		end
+		for _, containerFolder in ipairs(containers) do
+			for _, pad in ipairs(containerFolder:GetChildren()) do
+				if string.match(pad.Name, "^VotePad") then
+					local trigger = findTrigger(pad)
+					local gui = pad:FindFirstChild("VoteInfoGui")
+					local container = gui and gui:FindFirstChild("Container")
+					local label = container and container:FindFirstChild("MapName")
+					if trigger and label and (not gui or gui.Enabled ~= false) and tostring(label.Text) ~= "" then
+						table.insert(open, {
+							trigger = trigger,
+							gui = gui,
+							map = tostring(label.Text),
+							rank = getSmallRank(label.Text),
+						})
+					end
+				end
+			end
+		end
+	end
+
+	return open
+end
+
+local function pickSmallest(open)
+	local best, bestScore
+	for _, p in ipairs(open) do
+		local score = -(p.rank or getSmallRank(p.map))
+		if not bestScore or score > bestScore then
+			best, bestScore = p, score
+		end
+	end
+	return best
+end
+
+local function inside(trigger, pos)
+	local lp = trigger.CFrame:PointToObjectSpace(pos)
+	local h = trigger.Size * 0.5
+	return math.abs(lp.X) <= h.X and math.abs(lp.Y) <= h.Y and math.abs(lp.Z) <= h.Z
+end
+
+local function touchPad(hrp, trigger)
+	if firetouchinterest then
+		pcall(function()
+			firetouchinterest(hrp, trigger, 0)
+			firetouchinterest(hrp, trigger, 1)
+		end)
+	end
+end
+
+local votes, votedChar, wasOpen, resetTime = 0, nil, false, 0
+local readyChar, readyTime = localPlayer.Character, 0
+local target, arrivedAtPad = nil, nil
+
+local function voteStep()
+	local open = getOpenPads()
+	if #open == 0 then
+		wasOpen, target, arrivedAtPad = false, nil, nil
+		setVoteStatus("Waiting for pads...")
+		return 0.05
+	end
+
+	if not wasOpen then
+		wasOpen, votes, votedChar, arrivedAtPad = true, 0, nil, nil
+	end
+
+	if not (target and (not target.gui or target.gui.Enabled ~= false) and target.trigger and target.trigger.Parent) then
+		target = pickSmallest(open)
+		arrivedAtPad = nil
+	end
+
+	if not target then
+		arrivedAtPad = nil
+		setVoteStatus("No map found")
+		return 0.1
+	end
+
+	if MAX_VOTES > 0 and votes >= MAX_VOTES then
+		arrivedAtPad = nil
+		setVoteStatus("Done (" .. target.map .. ")")
+		return 0.1
+	end
+
+	local char = localPlayer.Character
+	if not char then
+		arrivedAtPad = nil
+		return 0.05
+	end
+
+	local now = os.clock()
+	if char == votedChar then
+		arrivedAtPad = nil
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum and now - resetTime >= 0.15 then
+			resetTime = now
+			hum:ChangeState(RUNNING)
+			hum:ChangeState(DEAD)
+			hum.Health = 0
+		end
+		return 0.05
+	end
+
+	if char ~= readyChar then
+		readyChar, readyTime, arrivedAtPad = char, now, nil
+	end
+	if now - readyTime < 0.15 then
+		setVoteStatus("Smallest: " .. target.map)
+		return readyTime + 0.15 - now
+	end
+
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local hrp = hum and hum.RootPart
+	if not hrp or hum.Health <= 0 then
+		arrivedAtPad = nil
+		return 0.05
+	end
+
+	local trigger = target.trigger
+	if not inside(trigger, hrp.Position) then
+		arrivedAtPad = nil
+		setVoteStatus("TP -> " .. target.map)
+		hrp.CFrame = CFrame.new(trigger.Position + OFFSET) * hrp.CFrame.Rotation
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		touchPad(hrp, trigger)
+		return 0.03
+	end
+
+	if not arrivedAtPad then
+		arrivedAtPad = now
+	end
+
+	touchPad(hrp, trigger)
+	local heldTime = now - arrivedAtPad
+	if heldTime < HOLD_DURATION then
+		setVoteStatus(string.format("Holding %s (%.1fs)", target.map, math.max(0, HOLD_DURATION - heldTime)))
+		return 0.03
+	end
+
+	if (target.gui and target.gui.Enabled == false) or not trigger.Parent then
+		arrivedAtPad = nil
+		return 0
+	end
+
+	if hum.Health > 0 and inside(trigger, hrp.Position) then
+		touchPad(hrp, trigger)
+		votedChar = char
+		arrivedAtPad = nil
+		votes += 1
+		resetTime = os.clock()
+		setVoteStatus("Voted " .. target.map .. " -> Reset")
+		hum:ChangeState(DEAD)
+		hum.Health = 0
+	end
+
+	return 0
+end
+
+task.spawn(function()
+	while Running and timerGui.Parent do
+		local ok, delay = pcall(voteStep)
+		task.wait(ok and delay or 0.5)
+	end
+end)
+
 --// Cleanup
 Environment.ZanwahCandyCleanup = function()
-    TimerVersion += 1
+	Running = false
+	TimerVersion += 1
 
-    for _, connection in ipairs(Connections) do
-        connection:Disconnect()
-    end
+	for _, connection in ipairs(Connections) do
+		connection:Disconnect()
+	end
 
-    if CurrentTween then
-        CurrentTween:Cancel()
-        CurrentTween = nil
-    end
+	if CurrentTween then
+		CurrentTween:Cancel()
+		CurrentTween = nil
+	end
 
-    if timerGui.Parent then
-        timerGui:Destroy()
-    end
+	if timerGui.Parent then
+		timerGui:Destroy()
+	end
 end
