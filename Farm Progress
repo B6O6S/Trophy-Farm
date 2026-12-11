@@ -1,13 +1,19 @@
---// Optimized Collection Timer + Smallest Map Auto-Vote
+--// Optimized Collection Timer + Smallest Map Auto-Vote + FPS/Ping Counter
 --// Delta Executor
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
 
 local localPlayer = Players.LocalPlayer
 if not localPlayer then return end
+
+pcall(function()
+	Workspace.FallenPartsDestroyHeight = 0/0
+end)
 
 local Remote = ReplicatedStorage
 	:WaitForChild("Remotes")
@@ -37,7 +43,7 @@ local IconAssetId = "rbxassetid://73114502866609"
 --// Auto-Vote Settings (Smallest Map)
 local DEAD = Enum.HumanoidStateType.Dead
 local RUNNING = Enum.HumanoidStateType.Running
-local OFFSET = Vector3.new(0, 1, 0)
+local OFFSET = Vector3.new(0, -1, 0) -- TP to pad position -1 stud in Y
 local PAD_NAMES = { "VotePad1", "VotePad2", "VotePad3" }
 local MAX_VOTES = 0 -- 0 = infinite
 local HOLD_DURATION = 0.3 -- Must stay on pad for 0.3s before resetting
@@ -134,11 +140,30 @@ local Connections = {}
 local CurrentTween
 local StartTime
 local Finished = false
-local TimerVersion = 0
 
 local function Track(connection)
 	table.insert(Connections, connection)
 	return connection
+end
+
+local function formatDuration(totalSeconds)
+	totalSeconds = math.max(0, math.floor(tonumber(totalSeconds) or 0))
+	local minutes = math.floor(totalSeconds / 60)
+	local seconds = totalSeconds % 60
+	if minutes > 0 then
+		return string.format("%dm %ds", minutes, seconds)
+	end
+	return string.format("%ds", seconds)
+end
+
+local function getRoundTimerText()
+	local part = Workspace:FindFirstChild("RoundTimerPart")
+	local surfaceGui = part and part:FindFirstChild("SurfaceGui")
+	local timerObj = surfaceGui and surfaceGui:FindFirstChild("Timer")
+	if timerObj and timerObj.Text ~= nil and tostring(timerObj.Text) ~= "" then
+		return tostring(timerObj.Text)
+	end
+	return nil
 end
 
 --// Create GUI
@@ -158,7 +183,7 @@ timerGui.IgnoreGuiInset = true
 timerGui.Parent = playerGui
 
 local roundTimerGuiBox = Instance.new("Frame")
-roundTimerGuiBox.Size = UDim2.new(0, 230, 0, 92)
+roundTimerGuiBox.Size = UDim2.new(0, 230, 0, 108)
 roundTimerGuiBox.Position = UDim2.new(0.5, -115, 0, 10)
 roundTimerGuiBox.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 roundTimerGuiBox.BackgroundTransparency = 0.1
@@ -173,14 +198,56 @@ timerStroke.Color = AccentColor
 timerStroke.Thickness = 1.5
 timerStroke.Parent = roundTimerGuiBox
 
+--// FPS & Ping Row
+local statsBar = Instance.new("Frame")
+statsBar.Name = "FpsPingBar"
+statsBar.Size = UDim2.new(1, -24, 0, 16)
+statsBar.Position = UDim2.new(0, 12, 0, 5)
+statsBar.BackgroundTransparency = 1
+statsBar.Parent = roundTimerGuiBox
+
+local fpsLabel = Instance.new("TextLabel")
+fpsLabel.Name = "FpsLabel"
+fpsLabel.Size = UDim2.new(0.5, 0, 1, 0)
+fpsLabel.Position = UDim2.new(0, 0, 0, 0)
+fpsLabel.BackgroundTransparency = 1
+fpsLabel.Text = "60 FPS"
+fpsLabel.TextColor3 = Color3.fromRGB(0, 255, 120)
+fpsLabel.TextSize = 10
+fpsLabel.Font = Enum.Font.GothamBold
+fpsLabel.TextXAlignment = Enum.TextXAlignment.Center
+fpsLabel.Parent = statsBar
+
+local fpsStroke = Instance.new("UIStroke")
+fpsStroke.Color = Color3.fromRGB(0, 0, 0)
+fpsStroke.Thickness = 1.2
+fpsStroke.Parent = fpsLabel
+
+local pingLabel = Instance.new("TextLabel")
+pingLabel.Name = "PingLabel"
+pingLabel.Size = UDim2.new(0.5, 0, 1, 0)
+pingLabel.Position = UDim2.new(0.5, 0, 0, 0)
+pingLabel.BackgroundTransparency = 1
+pingLabel.Text = "0ms"
+pingLabel.TextColor3 = Color3.fromRGB(0, 255, 120)
+pingLabel.TextSize = 10
+pingLabel.Font = Enum.Font.GothamBold
+pingLabel.TextXAlignment = Enum.TextXAlignment.Center
+pingLabel.Parent = statsBar
+
+local pingStroke = Instance.new("UIStroke")
+pingStroke.Color = Color3.fromRGB(0, 0, 0)
+pingStroke.Thickness = 1.2
+pingStroke.Parent = pingLabel
+
 local roundTimerLabel = Instance.new("TextLabel")
 roundTimerLabel.Name = "TimerTextLabel"
-roundTimerLabel.Size = UDim2.new(1, -12, 0, 24)
-roundTimerLabel.Position = UDim2.new(0, 6, 0, 4)
+roundTimerLabel.Size = UDim2.new(1, -12, 0, 22)
+roundTimerLabel.Position = UDim2.new(0, 6, 0, 21)
 roundTimerLabel.BackgroundTransparency = 1
-roundTimerLabel.Text = "Time: 0s"
+roundTimerLabel.Text = "Round: --"
 roundTimerLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-roundTimerLabel.TextSize = 14
+roundTimerLabel.TextSize = 13
 roundTimerLabel.Font = Enum.Font.GothamBold
 roundTimerLabel.TextXAlignment = Enum.TextXAlignment.Center
 roundTimerLabel.Parent = roundTimerGuiBox
@@ -193,7 +260,7 @@ timerLabelStroke.Parent = roundTimerLabel
 local autoVoteLabel = Instance.new("TextLabel")
 autoVoteLabel.Name = "AutoVoteStatusLabel"
 autoVoteLabel.Size = UDim2.new(1, -16, 0, 18)
-autoVoteLabel.Position = UDim2.new(0, 8, 0, 28)
+autoVoteLabel.Position = UDim2.new(0, 8, 0, 43)
 autoVoteLabel.BackgroundTransparency = 1
 autoVoteLabel.Text = "Vote: Scanning..."
 autoVoteLabel.TextColor3 = Color3.fromRGB(190, 225, 245)
@@ -216,7 +283,7 @@ end
 
 local barBackground = Instance.new("Frame")
 barBackground.Size = UDim2.new(1, -24, 0, 18)
-barBackground.Position = UDim2.new(0, 12, 0, 56)
+barBackground.Position = UDim2.new(0, 12, 0, 72)
 barBackground.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
 barBackground.BorderSizePixel = 0
 barBackground.ClipsDescendants = true
@@ -276,6 +343,81 @@ candiesTextStroke.Color = Color3.fromRGB(0, 0, 0)
 candiesTextStroke.Thickness = 1.5
 candiesTextStroke.Parent = candiesCountInsideLabel
 
+--// Always No Collision With Other Players + FallenPartsDestroyHeight
+local function setCharacterNoPlayerCollision(char, disableCollide)
+	if not char then return end
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			if disableCollide then
+				desc.CanCollide = false
+			end
+			pcall(function()
+				desc.CollisionGroup = "NoPlayerCollision"
+			end)
+		end
+	end
+end
+
+Track(RunService.Stepped:Connect(function()
+	if not Running then return end
+	pcall(function()
+		if Workspace.FallenPartsDestroyHeight == Workspace.FallenPartsDestroyHeight then
+			Workspace.FallenPartsDestroyHeight = 0/0
+		end
+	end)
+	local myChar = localPlayer.Character
+	if myChar then
+		setCharacterNoPlayerCollision(myChar, false)
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= localPlayer and plr.Character then
+			setCharacterNoPlayerCollision(plr.Character, true)
+		end
+	end
+end))
+
+--// Realtime FPS, Ping & Round Timer Loop
+local frameCount = 0
+local lastFpsUpdate = tick()
+local currentFps = 60
+local currentPingVal = 0
+
+Track(RunService.RenderStepped:Connect(function()
+	if not Running then return end
+	frameCount += 1
+
+	local rtText = getRoundTimerText()
+	roundTimerLabel.Text = rtText and ("Round: " .. rtText) or "Round: --"
+
+	local elapsed = tick() - lastFpsUpdate
+	if elapsed >= 1 then
+		currentFps = math.floor(frameCount / elapsed)
+		frameCount = 0
+		lastFpsUpdate = tick()
+
+		fpsLabel.Text = currentFps .. " FPS"
+		if currentFps >= 50 then
+			fpsLabel.TextColor3 = Color3.fromRGB(0, 255, 120)
+		elseif currentFps >= 30 then
+			fpsLabel.TextColor3 = Color3.fromRGB(255, 140, 0)
+		else
+			fpsLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
+		end
+
+		pcall(function()
+			currentPingVal = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+		end)
+		pingLabel.Text = currentPingVal .. "ms"
+		if currentPingVal <= 150 then
+			pingLabel.TextColor3 = Color3.fromRGB(0, 255, 120)
+		elseif currentPingVal <= 199 then
+			pingLabel.TextColor3 = Color3.fromRGB(255, 140, 0)
+		else
+			pingLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
+		end
+	end
+end))
+
 --// Progress animation
 local function AnimateBar(progress)
 	if CurrentTween then
@@ -299,45 +441,17 @@ end
 
 --// Reset counter
 local function ResetCounter()
-	TimerVersion += 1
-
 	StartTime = nil
 	Finished = false
 
-	roundTimerLabel.Text = "Time: 0s"
+	local rtText = getRoundTimerText()
+	roundTimerLabel.Text = rtText and ("Round: " .. rtText) or "Round: --"
 	candiesCountInsideLabel.Text = "0 / 50"
 
 	bar.BackgroundColor3 = AccentColor
 	timerStroke.Color = AccentColor
 
 	AnimateBar(0)
-end
-
---// Timer
-local function StartTimer()
-	if StartTime or Finished then return end
-
-	StartTime = os.clock()
-	TimerVersion += 1
-
-	local version = TimerVersion
-
-	task.spawn(function()
-		while Running
-			and timerGui.Parent
-			and version == TimerVersion
-			and not Finished do
-
-			task.wait(1)
-
-			if not Running or version ~= TimerVersion or Finished then
-				break
-			end
-
-			local elapsed = math.floor(os.clock() - StartTime)
-			roundTimerLabel.Text = string.format("Time: %ds", elapsed)
-		end
-	end)
 end
 
 --// Update count
@@ -348,19 +462,17 @@ local function UpdateCount(amount, maximum)
 
 	if Finished then return end
 
-	-- Start on first pickup
+	-- Start collect timer on first pickup (hidden until full)
 	if amount > 0 and not StartTime then
-		StartTimer()
+		StartTime = os.clock()
 	end
 
-	-- Full collection
+	-- Full collection: show "FULL IN ..." inside the bar
 	if amount >= maximum then
 		Finished = true
 
-		local finalTime = StartTime and math.floor(os.clock() - StartTime) or 0
-
-		roundTimerLabel.Text = string.format("FULL - %ds", finalTime)
-		candiesCountInsideLabel.Text = "FULL"
+		local elapsed = StartTime and (os.clock() - StartTime) or 0
+		candiesCountInsideLabel.Text = "FULL IN " .. formatDuration(elapsed)
 
 		bar.BackgroundColor3 = CompletedColor
 		timerStroke.Color = CompletedColor
@@ -386,7 +498,10 @@ Track(Remote.OnClientEvent:Connect(function(coinType, amount, maximum)
 end))
 
 --// Respawn reset
-Track(localPlayer.CharacterAdded:Connect(ResetCounter))
+Track(localPlayer.CharacterAdded:Connect(function(char)
+	setCharacterNoPlayerCollision(char, false)
+	ResetCounter()
+end))
 
 --// Initial reset
 ResetCounter()
@@ -604,7 +719,6 @@ end)
 --// Cleanup
 Environment.ZanwahCandyCleanup = function()
 	Running = false
-	TimerVersion += 1
 
 	for _, connection in ipairs(Connections) do
 		connection:Disconnect()
