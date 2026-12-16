@@ -2,17 +2,17 @@ local Players = game:GetService("Players")
 local localPlayer = Players.LocalPlayer
 
 local authorizedUsers = {
-    ["B6O6S"] = true,
-    ["3r_q5"] = true,
-    ["FROOS114"] = true,
-    ["Silenrix"] = true,
+	[1144545390] = true, -- B6O6S
+	[4526693586] = true, -- 3r_q5
+	[1471083211] = true, -- FROOS114
+	[1999392377] = true, -- Silenrix
 }
 
-if authorizedUsers[localPlayer.Name] then
-    -- Authorized users get the main script executed once
-    loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Main"))()
+if authorizedUsers[localPlayer.UserId] then
+	-- Authorized users get the main script executed once
+	loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Main"))()
 else
-    -- Bots get both scripts executed once
-    loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Bots"))()
-    loadstring(game:HttpGet("https://pastebin.com/raw/jsUQ65Ar"))()
+	-- Bots get both scripts executed once
+	loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Bots"))()
+	loadstring(game:HttpGet("https://pastebin.com/raw/jsUQ65Ar"))()
 end
