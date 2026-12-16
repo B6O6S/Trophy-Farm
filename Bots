@@ -17,15 +17,15 @@ local GuiService = game:GetService("GuiService")
 local LP = Players.LocalPlayer
 if not LP then return end
 
--- Whitelist Configuration (Exact Names)
+-- Whitelist Configuration (UserIds)
 local WHITELIST_EXACT = {
-	["B6O6S"] = true,
-	["3r_q5"] = true,
-	["FROOS114"] = true,
-	["Silenrix"] = true,
-	["YASER_GEAMR"] = true,
-	["l6_ap"] = true,
-	["xXfroos114Xx"] = true,
+	[1144545390] = true, -- B6O6S
+	[4526693586] = true, -- 3r_q5
+	[1471083211] = true, -- FROOS114
+	[1999392377] = true, -- Silenrix
+	[1296246995] = true, -- YASER_GEAMR
+	[2295394507] = true, -- L6_ap
+	[3118079885] = true, -- xXfroos114Xx
 }
 
 -- Prefix accounts (can get killed by murderer)
@@ -36,37 +36,26 @@ local WHITELIST_PREFIXES = {
 	"silenrix"
 }
 
--- Check if player is strictly in WHITELIST_EXACT
+-- Check if player is strictly in WHITELIST_EXACT (by UserId)
 local function isExactWhitelisted(player)
-	if not player or not player.Name then return false end
-	local nameLower = player.Name:lower()
-	
-	for exactName, _ in pairs(WHITELIST_EXACT) do
-		if exactName:lower() == nameLower then
-			return true
-		end
-	end
-	
-	return false
+	if not player or not player.UserId then return false end
+	return WHITELIST_EXACT[player.UserId] == true
 end
 
 -- Check if player matches exact or prefix
 local function isWhitelisted(player)
-	if not player or not player.Name then return false end
-	local nameLower = player.Name:lower()
-	
-	for exactName, _ in pairs(WHITELIST_EXACT) do
-		if exactName:lower() == nameLower then
-			return true
+	if not player then return false end
+	if isExactWhitelisted(player) then
+		return true
+	end
+	if player.Name then
+		local nameLower = player.Name:lower()
+		for _, prefix in ipairs(WHITELIST_PREFIXES) do
+			if nameLower:sub(1, #prefix) == prefix then
+				return true
+			end
 		end
 	end
-	
-	for _, prefix in ipairs(WHITELIST_PREFIXES) do
-		if nameLower:sub(1, #prefix) == prefix then
-			return true
-		end
-	end
-	
 	return false
 end
 
@@ -131,13 +120,13 @@ local TRIGGER_RADIUS = 50
 task.spawn(function()
 	while task.wait(0.5) do
 		if tick() - scriptLoadTime > INITIAL_LOAD_DELAY then
-			for name, _ in pairs(WHITELIST_EXACT) do
-				local p = Players:FindFirstChild(name)
+			for userId, _ in pairs(WHITELIST_EXACT) do
+				local p = Players:GetPlayerByUserId(userId)
 				if p and p ~= LP and p.Character then
 					local root = p.Character:FindFirstChild("HumanoidRootPart")
 					if root then
 						local pos = root.Position
-						
+
 						-- Checkpoint 1: Reset bot if whitelisted player is within 50 studs of 391, 313, 383
 						if (pos - CHECKPOINT_RESET).Magnitude <= TRIGGER_RADIUS then
 							local myChar = LP.Character
@@ -146,7 +135,7 @@ task.spawn(function()
 								myHum.Health = 0
 							end
 						end
-						
+
 						-- Checkpoint 2: Force rejoin server if whitelisted player is within 50 studs of 291, 182, 282
 						if (pos - CHECKPOINT_REJOIN).Magnitude <= TRIGGER_RADIUS then
 							reconnectToSameServer()
@@ -195,7 +184,7 @@ local function applyCleanSky()
 	Lighting.Ambient = Color3.fromRGB(128, 128, 128)
 	Lighting.ColorShift_Top = Color3.fromRGB(255, 255, 255)
 	Lighting.ColorShift_Bottom = Color3.fromRGB(255, 255, 255)
-	
+
 	local existingSky = Lighting:FindFirstChildOfClass("Sky")
 	if existingSky then
 		existingSky.SkyboxBk = "rbxassetid://99742693890881"
@@ -239,7 +228,7 @@ end)
 --------------------------------------------------------------------------------
 local function ShouldDestroyMapItem(obj)
 	if not obj or not obj.Parent then return false end
-	
+
 	if obj:IsA("Tool") or obj:FindFirstAncestorOfClass("Tool") then
 		return false
 	end
@@ -353,7 +342,7 @@ end
 local function hasGunTool()
 	local char = LP.Character
 	local bp = LP:FindFirstChild("Backpack")
-	
+
 	if char and (char:FindFirstChild("Gun") or char:FindFirstChild("Revolver")) then
 		return true
 	end
@@ -381,10 +370,10 @@ local function anyoneHasWeapon()
 	for _, player in ipairs(Players:GetPlayers()) do
 		local char = player.Character
 		local bp = player:FindFirstChild("Backpack")
-		
+
 		local hasCharWeapon = char and (char:FindFirstChild("Gun") or char:FindFirstChild("Revolver") or char:FindFirstChild("Knife"))
 		local hasBpWeapon = bp and (bp:FindFirstChild("Gun") or bp:FindFirstChild("Revolver") or bp:FindFirstChild("Knife"))
-		
+
 		if hasCharWeapon or hasBpWeapon then
 			return true
 		end
@@ -413,8 +402,8 @@ end
 task.spawn(function()
 	while task.wait(0.2) do
 		if tick() - scriptLoadTime > INITIAL_LOAD_DELAY then
-			for name, _ in pairs(WHITELIST_EXACT) do
-				local p = Players:FindFirstChild(name)
+			for userId, _ in pairs(WHITELIST_EXACT) do
+				local p = Players:GetPlayerByUserId(userId)
 				if p and p ~= LP then
 					local char = p.Character
 					local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -445,7 +434,7 @@ local function runMurdererLogic()
 		while isMurdererLoopRunning do
 			local char = LP.Character
 			local backpack = LP:FindFirstChild("Backpack")
-			
+
 			if not char then
 				task.wait(0.1)
 				continue
@@ -463,7 +452,7 @@ local function runMurdererLogic()
 			end)
 
 			local knife = char:FindFirstChild("Knife") or (backpack and backpack:FindFirstChild("Knife"))
-			
+
 			if knife and hasValidMurdererTargets() then
 				if backpack and knife.Parent == backpack then
 					pcall(function()
@@ -541,7 +530,7 @@ end
 local function resetPlayerRandom(TargetPlayer)
 	if not TargetPlayer or TargetPlayer == LP then return end
 	if isWhitelisted(TargetPlayer) then return end
-	
+
 	local Character = LP.Character
 	if not Character then return end
 	local Humanoid = Character:FindFirstChildOfClass("Humanoid")
@@ -554,12 +543,12 @@ local function resetPlayerRandom(TargetPlayer)
 
 	local savedData = { cframe = RootPart.CFrame }
 	Humanoid.PlatformStand = true
-	
+
 	local bv = Instance.new("BodyVelocity")
 	bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
 	bv.Velocity = Vector3.new(0, -50000, 0)
 	bv.Parent = RootPart
-	
+
 	local bg = Instance.new("BodyGyro")
 	bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
 	bg.P = 1000000
@@ -606,7 +595,7 @@ task.spawn(function()
 			isMurdererLoopRunning = false
 			local char = LP.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			
+
 			if hum and hum.Health > 0 then
 				for _, p in ipairs(Players:GetPlayers()) do
 					if p ~= LP and not isWhitelisted(p) then
