@@ -1,5 +1,5 @@
 -- ZANWAH HUB ❄️ (Delta / Mobile Compatible)
--- Streamlined Feature Set + Bag-Gated Auto Kill All + Upgraded Predictive Safe-Zone Auto Shoot Murderer + Straight-Path MainCoin Farm + Avoid Murderer + Highlight Coins
+-- Streamlined Feature Set + Bag-Gated Auto Kill All + Upgraded Predictive Safe-Zone Auto Shoot Murderer + Straight-Path CoinVisual Farm (All Maps) + Avoid Murderer + Highlight Coins
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -161,7 +161,7 @@ local auraData = {
 	activeThisLife = false,
 }
 
--- MainCoin Farm CONFIG & State (0.1 HeightOffset & TweenSpeed increments, speed 10-50)
+-- CoinVisual Farm CONFIG & State (0.1 HeightOffset & TweenSpeed increments, speed 10-50)
 local CONFIG = {
 	Enabled = false,
 	TweenSpeed = 45,
@@ -181,8 +181,7 @@ local CONFIG = {
 	TouchRadius = 1000,
 
 	ContainerName = "CoinContainer",
-	VisualFolderName = "CoinVisual",
-	TargetChildName = "MainCoin",
+	VisualNames = { "CoinVisual", "CoinvVisual", "MainCoin" },
 }
 
 local recentlyVisited = {}
@@ -1144,7 +1143,7 @@ local function killAllExceptOne()
 end
 
 -- ==========================================
--- COIN AURA, HIGHLIGHT COINS & MAINCOIN AUTO FARM
+-- COIN AURA, HIGHLIGHT COINS & COINVISUAL AUTO FARM (ALL MAPS)
 -- ==========================================
 local function isPermanentlyIgnored(inst)
 	return inst ~= nil and collectedCoins[inst] == true
@@ -1176,28 +1175,35 @@ end
 
 local function getCoinContainers()
 	local containers = {}
-	for _, map in ipairs(Workspace:GetChildren()) do
-		if map.Name == CONFIG.ContainerName then
-			table.insert(containers, map)
-		else
-			local container = map:FindFirstChild(CONFIG.ContainerName, true)
-			if container then
-				table.insert(containers, container)
-			end
+	local seen = {}
+
+	local function addContainer(obj)
+		if obj and obj.Name == CONFIG.ContainerName and not seen[obj] then
+			seen[obj] = true
+			table.insert(containers, obj)
+		end
+	end
+
+	for _, topObj in ipairs(Workspace:GetChildren()) do
+		addContainer(topObj)
+		for _, desc in ipairs(topObj:GetDescendants()) do
+			addContainer(desc)
 		end
 	end
 	return containers
 end
 
-local function isInsideCoinContainer(inst)
-	local cur = inst and inst.Parent
-	while cur and cur ~= Workspace do
-		if cur.Name == CONFIG.ContainerName then
-			return true
-		end
-		cur = cur.Parent
+local function resolveCoinVisual(coinEntry)
+	if not coinEntry or not coinEntry.Parent then
+		return nil
 	end
-	return false
+	for _, visualName in ipairs(CONFIG.VisualNames) do
+		local found = coinEntry:FindFirstChild(visualName)
+		if found then
+			return found
+		end
+	end
+	return nil
 end
 
 local function resolveTargetPart(inst)
@@ -1242,17 +1248,16 @@ end
 local function collectAllMainCoins(ignoreCooldown)
 	local targets = {}
 	for _, container in ipairs(getCoinContainers()) do
-		for _, desc in ipairs(container:GetDescendants()) do
-			if desc.Name == CONFIG.TargetChildName and not isPermanentlyIgnored(desc) and (ignoreCooldown or not recentlyVisited[desc] or os.clock() >= recentlyVisited[desc]) then
-				local visualFolder = desc.Parent
-				if visualFolder and visualFolder.Name == CONFIG.VisualFolderName and isInsideCoinContainer(desc) then
-					local part = resolveTargetPart(desc)
-					if part and part.Transparency <= 0.1 then
-						table.insert(targets, {
-							instance = desc,
-							part = part,
-						})
-					end
+		for _, coinEntry in ipairs(container:GetChildren()) do
+			local visual = resolveCoinVisual(coinEntry)
+			local targetInst = visual or coinEntry
+			if not isPermanentlyIgnored(targetInst) and (ignoreCooldown or not recentlyVisited[targetInst] or os.clock() >= recentlyVisited[targetInst]) then
+				local part = resolveTargetPart(targetInst)
+				if part and part.Transparency <= 0.1 then
+					table.insert(targets, {
+						instance = targetInst,
+						part = part,
+					})
 				end
 			end
 		end
@@ -1284,7 +1289,7 @@ local function syncCoinHighlights()
 					hl:Destroy()
 				end
 				hl = Instance.new("Highlight")
-				hl.Name = "ZanwahMainCoinHighlight"
+				hl.Name = "ZanwahCoinVisualHighlight"
 				hl.Adornee = inst
 				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 				hl.Parent = inst
@@ -1334,9 +1339,14 @@ end
 local function getCoinParts(containers)
 	local parts = {}
 	for _, container in ipairs(containers) do
-		for _, descendant in ipairs(container:GetDescendants()) do
-			if not isPermanentlyIgnored(descendant) and descendant:IsA("BasePart") and (descendant.Name == CONFIG.TargetChildName or descendant:FindFirstChild("TouchInterest")) then
-				table.insert(parts, descendant)
+		for _, coinEntry in ipairs(container:GetChildren()) do
+			local visual = resolveCoinVisual(coinEntry)
+			local targetInst = visual or coinEntry
+			if not isPermanentlyIgnored(targetInst) then
+				local part = resolveTargetPart(targetInst)
+				if part then
+					table.insert(parts, part)
+				end
 			end
 		end
 	end
