@@ -8,6 +8,7 @@ local authorizedUsers = {
 	[1999392377] = true, -- Silenrix
 	[1296246995] = true, -- YASER_GEAMR
 	[62965691] = true, -- ub123Swag
+	[2295394507] = true, -- B6O6S
 	[5594024255] = true, -- N_NM125
 }
 
