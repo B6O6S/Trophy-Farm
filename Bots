@@ -175,45 +175,6 @@ local isResettingFromTargetStill = false
 local isMurdererLoopRunning = false
 local teleportedTargets = {} -- Tracks targets already teleported once this round
 
--- Rolling position history for 8-second rewind when becoming Murderer
-local REWIND_SECONDS = 8
-local positionHistory = {} -- { { time = number, cframe = CFrame } }
-
-local function recordPositionHistory()
-	local char = LP.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not (hum and root and hum.Health > 0) then return end
-
-	local now = os.clock()
-	table.insert(positionHistory, { time = now, cframe = root.CFrame })
-
-	local cutoff = now - (REWIND_SECONDS + 2)
-	while #positionHistory > 0 and positionHistory[1].time < cutoff do
-		table.remove(positionHistory, 1)
-	end
-end
-
-local function getPositionFromSecondsAgo(secondsAgo)
-	local targetTime = os.clock() - secondsAgo
-	local bestEntry = nil
-
-	for i = #positionHistory, 1, -1 do
-		local entry = positionHistory[i]
-		if entry.time <= targetTime then
-			bestEntry = entry
-			break
-		end
-		bestEntry = entry
-	end
-
-	return bestEntry and bestEntry.cframe or nil
-end
-
-RunService.Heartbeat:Connect(function()
-	pcall(recordPositionHistory)
-end)
-
 --------------------------------------------------------------------------------
 -- LIGHTING & ENVIRONMENT OPTIMIZATION
 --------------------------------------------------------------------------------
@@ -314,7 +275,6 @@ LP.CharacterAdded:Connect(function(char)
 	teleportedTargets = {}
 	targetLastPositions = {}
 	targetStillTimers = {}
-	positionHistory = {}
 	task.spawn(function()
 		task.wait(0.2)
 		CleanMap()
@@ -465,14 +425,14 @@ end)
 --------------------------------------------------------------------------------
 -- MURDERER AUTOMATION LOGIC (SINGLE TELEPORT PER TARGET)
 --------------------------------------------------------------------------------
+local MURDERER_TARGET_CFRAME = CFrame.new(-355.0, 113.7, 350.8)
+
 local function runMurdererLogic()
 	if isMurdererLoopRunning then return end
 	isMurdererLoopRunning = true
 
 	task.spawn(function()
-		task.wait(5)
-		local fallbackCFrame = CFrame.new(620, 562, 35)
-		local rewindCFrame = getPositionFromSecondsAgo(REWIND_SECONDS) or fallbackCFrame
+		task.wait(8)
 
 		local initChar = LP.Character
 		local initHum = initChar and initChar:FindFirstChildOfClass("Humanoid")
@@ -481,7 +441,7 @@ local function runMurdererLogic()
 			pcall(function()
 				initRoot.AssemblyLinearVelocity = Vector3.zero
 				initRoot.AssemblyAngularVelocity = Vector3.zero
-				initRoot.CFrame = rewindCFrame
+				initRoot.CFrame = MURDERER_TARGET_CFRAME
 			end)
 		end
 
