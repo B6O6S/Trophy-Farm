@@ -11,9 +11,70 @@ local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 local StarterGui = game:GetService("StarterGui")
 local SoundService = game:GetService("SoundService")
+local TeleportService = game:GetService("TeleportService")
+local GuiService = game:GetService("GuiService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
+
+-- Target FPS cap loop (runs in its own thread so it doesn't block the intro)
+if not getgenv or not getgenv().ZanwahFpsCapLoopRunning then
+	if getgenv then
+		getgenv().ZanwahFpsCapLoopRunning = true
+	end
+	task.spawn(function()
+		while true do
+			local ok = pcall(function()
+				setfflag("TaskSchedulerTargetFps", "30")
+			end)
+			if not ok and type(setfpscap) == "function" then
+				pcall(setfpscap, 30)
+			end
+			task.wait(10)
+		end
+	end)
+end
+
+-- Auto-rejoin on disconnect/error modal (guarded against duplicate connections)
+local placeId = game.PlaceId
+local jobId = game.JobId
+local rejoining = false
+
+local function rejoin()
+	if rejoining then return end
+	rejoining = true
+
+	-- Queue for next teleport if your executor supports it
+	local queue = queue_on_teleport or (syn and syn.queue_on_teleport)
+	if queue then
+		pcall(queue, [[
+			-- Optional: re-run your script after teleporting
+		]])
+	end
+
+	task.wait(1)
+
+	if jobId and jobId ~= "" then
+		pcall(function()
+			TeleportService:TeleportToPlaceInstance(placeId, jobId, player)
+		end)
+	else
+		pcall(function()
+			TeleportService:Teleport(placeId, player)
+		end)
+	end
+end
+
+if not getgenv or not getgenv().ZanwahAutoRejoinConnected then
+	if getgenv then
+		getgenv().ZanwahAutoRejoinConnected = true
+	end
+	GuiService.ErrorMessageChanged:Connect(function(msg)
+		if msg and msg ~= "" then
+			rejoin()
+		end
+	end)
+end
 
 -- Save toggleable CoreGui states and hide them during the intro
 local coreGuiTypes = {
@@ -77,7 +138,9 @@ mainContainer.BackgroundTransparency = 1
 mainContainer.ZIndex = 101
 mainContainer.Parent = screenGui
 
--- 3. Image Logo (No background frame)
+-- 3. Image Logo (Ice blue border outline, no background frame)
+local accentColor = Color3.fromRGB(98, 164, 206)
+
 local imageLabel = Instance.new("ImageLabel")
 imageLabel.Name = "IntroImage"
 imageLabel.Size = UDim2.new(0, 110, 0, 110)
@@ -87,6 +150,18 @@ imageLabel.Image = "rbxassetid://80674954032968"
 imageLabel.ImageTransparency = 1
 imageLabel.ZIndex = 102
 imageLabel.Parent = mainContainer
+
+local imageCorner = Instance.new("UICorner")
+imageCorner.CornerRadius = UDim.new(0.18, 0)
+imageCorner.Parent = imageLabel
+
+local imageStroke = Instance.new("UIStroke")
+imageStroke.Name = "ThumbnailBorder"
+imageStroke.Color = accentColor
+imageStroke.Thickness = 3
+imageStroke.Transparency = 1
+imageStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+imageStroke.Parent = imageLabel
 
 -- 4. Title Container ("ZANWAH HUB")
 local titleContainer = Instance.new("Frame")
@@ -116,7 +191,7 @@ local hubBox = Instance.new("Frame")
 hubBox.Name = "HubBox"
 hubBox.Size = UDim2.new(0.5, 0, 1, 0)
 hubBox.Position = UDim2.new(0.5, 0, 0, 0)
-hubBox.BackgroundColor3 = Color3.fromRGB(98, 164, 206) -- Ice blue background
+hubBox.BackgroundColor3 = accentColor -- Ice blue background
 hubBox.BackgroundTransparency = 1 -- Fades in
 hubBox.BorderSizePixel = 0
 hubBox.ZIndex = 102
@@ -170,7 +245,7 @@ loadBgCorner.Parent = loadBg
 local loadFill = Instance.new("Frame")
 loadFill.Name = "LoadFill"
 loadFill.Size = UDim2.new(0, 0, 1, 0)
-loadFill.BackgroundColor3 = Color3.fromRGB(98, 164, 206)
+loadFill.BackgroundColor3 = accentColor
 loadFill.BorderSizePixel = 0
 loadFill.ZIndex = 103
 loadFill.Parent = loadBg
@@ -230,8 +305,9 @@ task.spawn(function()
 
 	task.wait(0.2)
 
-	-- STEP 1: Show Image first (Volume 2)
+	-- STEP 1: Show Image & border outline first (Volume 2)
 	playSound(72264591133889, 2)
+	TweenService:Create(imageStroke, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Transparency = 0}):Play()
 	local imgTween = TweenService:Create(imageLabel, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {ImageTransparency = 0})
 	imgTween:Play()
 	imgTween.Completed:Wait()
@@ -294,6 +370,7 @@ task.spawn(function()
 	local fadeOutInfo = TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(fadeFrame, fadeOutInfo, {BackgroundTransparency = 1}):Play()
 	TweenService:Create(imageLabel, fadeOutInfo, {ImageTransparency = 1}):Play()
+	TweenService:Create(imageStroke, fadeOutInfo, {Transparency = 1}):Play()
 	TweenService:Create(zanwahText, fadeOutInfo, {TextTransparency = 1}):Play()
 	TweenService:Create(hubBox, fadeOutInfo, {BackgroundTransparency = 1}):Play()
 	TweenService:Create(hubText, fadeOutInfo, {TextTransparency = 1}):Play()
