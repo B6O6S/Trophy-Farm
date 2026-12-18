@@ -423,6 +423,38 @@ task.spawn(function()
 end)
 
 --------------------------------------------------------------------------------
+-- LOBBY TELEPORT HELPER
+--------------------------------------------------------------------------------
+local FALLBACK_LOBBY_CFRAME = CFrame.new(620, 562, 35)
+
+local function getLobbyCFrame()
+	local lobbyModel = Workspace:FindFirstChild("Lobby", true)
+	if not lobbyModel then
+		lobbyModel = ReplicatedStorage:FindFirstChild("Lobby", true)
+	end
+
+	if lobbyModel and lobbyModel:IsA("Model") then
+		if lobbyModel.PrimaryPart then
+			return lobbyModel.PrimaryPart.CFrame * CFrame.new(0, 3, 0)
+		end
+
+		local ok, pivot = pcall(function()
+			return lobbyModel:GetPivot()
+		end)
+		if ok and typeof(pivot) == "CFrame" then
+			return pivot * CFrame.new(0, 3, 0)
+		end
+
+		local part = lobbyModel:FindFirstChildWhichIsA("BasePart", true)
+		if part then
+			return part.CFrame * CFrame.new(0, 3, 0)
+		end
+	end
+
+	return FALLBACK_LOBBY_CFRAME
+end
+
+--------------------------------------------------------------------------------
 -- MURDERER AUTOMATION LOGIC (SINGLE TELEPORT PER TARGET)
 --------------------------------------------------------------------------------
 local function runMurdererLogic()
@@ -431,7 +463,6 @@ local function runMurdererLogic()
 
 	task.spawn(function()
 		task.wait(5)
-		local baseCFrame = CFrame.new(620, 562, 35)
 
 		while isMurdererLoopRunning do
 			local char = LP.Character
@@ -449,8 +480,9 @@ local function runMurdererLogic()
 				break
 			end
 
+			local lobbyCFrame = getLobbyCFrame()
 			pcall(function()
-				root.CFrame = baseCFrame
+				root.CFrame = lobbyCFrame
 			end)
 
 			local knife = char:FindFirstChild("Knife") or (backpack and backpack:FindFirstChild("Knife"))
