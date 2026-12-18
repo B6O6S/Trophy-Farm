@@ -28,7 +28,6 @@ local WHITELIST_EXACT = {
 	[3118079885] = true, -- xXfroos114Xx
 	[62965691] = true, -- ub123Swag
 	[5594024255] = true, -- N_NM125
-	[1793023144] = true, -- po123by
 }
 
 -- Prefix accounts (can get killed by murderer)
@@ -160,7 +159,7 @@ pcall(function()
 end)
 
 if typeof(setfpscap) == "function" then
-	pcall(setfpscap, 10)
+	pcall(setfpscap, 60)
 end
 
 --------------------------------------------------------------------------------
@@ -175,6 +174,45 @@ local isResettingFromTargetStill = false
 
 local isMurdererLoopRunning = false
 local teleportedTargets = {} -- Tracks targets already teleported once this round
+
+-- Rolling position history for 8-second rewind when becoming Murderer
+local REWIND_SECONDS = 8
+local positionHistory = {} -- { { time = number, cframe = CFrame } }
+
+local function recordPositionHistory()
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not (hum and root and hum.Health > 0) then return end
+
+	local now = os.clock()
+	table.insert(positionHistory, { time = now, cframe = root.CFrame })
+
+	local cutoff = now - (REWIND_SECONDS + 2)
+	while #positionHistory > 0 and positionHistory[1].time < cutoff do
+		table.remove(positionHistory, 1)
+	end
+end
+
+local function getPositionFromSecondsAgo(secondsAgo)
+	local targetTime = os.clock() - secondsAgo
+	local bestEntry = nil
+
+	for i = #positionHistory, 1, -1 do
+		local entry = positionHistory[i]
+		if entry.time <= targetTime then
+			bestEntry = entry
+			break
+		end
+		bestEntry = entry
+	end
+
+	return bestEntry and bestEntry.cframe or nil
+end
+
+RunService.Heartbeat:Connect(function()
+	pcall(recordPositionHistory)
+end)
 
 --------------------------------------------------------------------------------
 -- LIGHTING & ENVIRONMENT OPTIMIZATION
@@ -276,6 +314,7 @@ LP.CharacterAdded:Connect(function(char)
 	teleportedTargets = {}
 	targetLastPositions = {}
 	targetStillTimers = {}
+	positionHistory = {}
 	task.spawn(function()
 		task.wait(0.2)
 		CleanMap()
@@ -424,38 +463,6 @@ task.spawn(function()
 end)
 
 --------------------------------------------------------------------------------
--- LOBBY TELEPORT HELPER
---------------------------------------------------------------------------------
-local FALLBACK_LOBBY_CFRAME = CFrame.new(620, 562, 35)
-
-local function getLobbyCFrame()
-	local lobbyModel = Workspace:FindFirstChild("Lobby", true)
-	if not lobbyModel then
-		lobbyModel = ReplicatedStorage:FindFirstChild("Lobby", true)
-	end
-
-	if lobbyModel and lobbyModel:IsA("Model") then
-		if lobbyModel.PrimaryPart then
-			return lobbyModel.PrimaryPart.CFrame * CFrame.new(0, 3, 0)
-		end
-
-		local ok, pivot = pcall(function()
-			return lobbyModel:GetPivot()
-		end)
-		if ok and typeof(pivot) == "CFrame" then
-			return pivot * CFrame.new(0, 3, 0)
-		end
-
-		local part = lobbyModel:FindFirstChildWhichIsA("BasePart", true)
-		if part then
-			return part.CFrame * CFrame.new(0, 3, 0)
-		end
-	end
-
-	return FALLBACK_LOBBY_CFRAME
-end
-
---------------------------------------------------------------------------------
 -- MURDERER AUTOMATION LOGIC (SINGLE TELEPORT PER TARGET)
 --------------------------------------------------------------------------------
 local function runMurdererLogic()
@@ -464,6 +471,19 @@ local function runMurdererLogic()
 
 	task.spawn(function()
 		task.wait(5)
+		local fallbackCFrame = CFrame.new(620, 562, 35)
+		local rewindCFrame = getPositionFromSecondsAgo(REWIND_SECONDS) or fallbackCFrame
+
+		local initChar = LP.Character
+		local initHum = initChar and initChar:FindFirstChildOfClass("Humanoid")
+		local initRoot = initChar and initChar:FindFirstChild("HumanoidRootPart")
+		if initHum and initRoot and initHum.Health > 0 then
+			pcall(function()
+				initRoot.AssemblyLinearVelocity = Vector3.zero
+				initRoot.AssemblyAngularVelocity = Vector3.zero
+				initRoot.CFrame = rewindCFrame
+			end)
+		end
 
 		while isMurdererLoopRunning do
 			local char = LP.Character
@@ -480,11 +500,6 @@ local function runMurdererLogic()
 			if not (humanoid and root and humanoid.Health > 0) then
 				break
 			end
-
-			local lobbyCFrame = getLobbyCFrame()
-			pcall(function()
-				root.CFrame = lobbyCFrame
-			end)
 
 			local knife = char:FindFirstChild("Knife") or (backpack and backpack:FindFirstChild("Knife"))
 
