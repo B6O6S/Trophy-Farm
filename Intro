@@ -35,43 +35,70 @@ if not getgenv or not getgenv().ZanwahFpsCapLoopRunning then
 	end)
 end
 
--- Auto-rejoin on disconnect/error modal (guarded against duplicate connections)
+-- Forced auto-rejoin on disconnect/error modal or failed teleport
 local placeId = game.PlaceId
 local jobId = game.JobId
 local rejoining = false
+local rejoinAttempts = 0
 
-local function rejoin()
-	if rejoining then return end
-	rejoining = true
-
-	-- Queue for next teleport if your executor supports it
+local function queueSelfOnTeleport()
 	local queue = queue_on_teleport or (syn and syn.queue_on_teleport)
 	if queue then
 		pcall(queue, [[
 			-- Optional: re-run your script after teleporting
 		]])
 	end
+end
 
-	task.wait(1)
-
-	if jobId and jobId ~= "" then
-		pcall(function()
+local function attemptTeleportOnce(preferSameServer)
+	if preferSameServer and jobId and jobId ~= "" then
+		local ok = pcall(function()
 			TeleportService:TeleportToPlaceInstance(placeId, jobId, player)
 		end)
-	else
-		pcall(function()
-			TeleportService:Teleport(placeId, player)
-		end)
+		if ok then
+			return true
+		end
 	end
+
+	local okFallback = pcall(function()
+		TeleportService:Teleport(placeId, player)
+	end)
+	return okFallback
+end
+
+local function forceRejoin(reason)
+	if rejoining then return end
+	rejoining = true
+
+	task.spawn(function()
+		queueSelfOnTeleport()
+		while true do
+			rejoinAttempts += 1
+			local preferSameServer = (rejoinAttempts % 3 ~= 0) -- Try same server twice, then fallback
+			attemptTeleportOnce(preferSameServer)
+
+			-- Exponential-ish backoff capped at 10s to avoid spamming TeleportService
+			local delaySeconds = math.min(1 + (rejoinAttempts * 0.75), 10)
+			task.wait(delaySeconds)
+			queueSelfOnTeleport()
+		end
+	end)
 end
 
 if not getgenv or not getgenv().ZanwahAutoRejoinConnected then
 	if getgenv then
 		getgenv().ZanwahAutoRejoinConnected = true
 	end
+
 	GuiService.ErrorMessageChanged:Connect(function(msg)
 		if msg and msg ~= "" then
-			rejoin()
+			forceRejoin(msg)
+		end
+	end)
+
+	TeleportService.TeleportInitFailed:Connect(function(tpPlayer, teleportResult, errorMessage)
+		if tpPlayer == player then
+			forceRejoin(tostring(teleportResult) .. " " .. tostring(errorMessage))
 		end
 	end)
 end
