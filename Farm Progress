@@ -139,6 +139,10 @@ local StartTime
 local Finished = false
 local CollectedCount = 0
 
+--// Session-wide tracking (starts rate timer on first picked-up token)
+local SessionTokens = 0
+local SessionStartClock = nil
+
 local function Track(connection)
 	table.insert(Connections, connection)
 	return connection
@@ -154,7 +158,17 @@ local function formatDuration(totalSeconds)
 	return string.format("%ds", seconds)
 end
 
---// Create GUI (compact, moved slightly down, no round timer)
+local function formatCommaInt(n)
+	local formatted = tostring(math.floor(tonumber(n) or 0))
+	while true do
+		local k
+		formatted, k = string.gsub(formatted, "^(-?%d+)(%d%d%d)", "%1,%2")
+		if k == 0 then break end
+	end
+	return formatted
+end
+
+--// Create GUI (compact, moved slightly down, no round timer, includes session total & rate/H)
 local playerGui = localPlayer:WaitForChild("PlayerGui", 30)
 if not playerGui then return end
 
@@ -171,8 +185,8 @@ timerGui.IgnoreGuiInset = true
 timerGui.Parent = playerGui
 
 local roundTimerGuiBox = Instance.new("Frame")
-roundTimerGuiBox.Size = UDim2.new(0, 192, 0, 68)
-roundTimerGuiBox.Position = UDim2.new(0.5, -96, 0, 26)
+roundTimerGuiBox.Size = UDim2.new(0, 196, 0, 84)
+roundTimerGuiBox.Position = UDim2.new(0.5, -98, 0, 26)
 roundTimerGuiBox.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 roundTimerGuiBox.BackgroundTransparency = 0.12
 roundTimerGuiBox.BorderSizePixel = 0
@@ -230,8 +244,8 @@ pingStroke.Parent = pingLabel
 
 local autoVoteLabel = Instance.new("TextLabel")
 autoVoteLabel.Name = "AutoVoteStatusLabel"
-autoVoteLabel.Size = UDim2.new(1, -12, 0, 14)
-autoVoteLabel.Position = UDim2.new(0, 6, 0, 18)
+autoVoteLabel.Size = UDim2.new(1, -12, 0, 13)
+autoVoteLabel.Position = UDim2.new(0, 6, 0, 17)
 autoVoteLabel.BackgroundTransparency = 1
 autoVoteLabel.Text = "Vote: Scanning..."
 autoVoteLabel.TextColor3 = Color3.fromRGB(190, 225, 245)
@@ -246,6 +260,39 @@ autoVoteStroke.Color = Color3.fromRGB(0, 0, 0)
 autoVoteStroke.Thickness = 1
 autoVoteStroke.Parent = autoVoteLabel
 
+local sessionRateLabel = Instance.new("TextLabel")
+sessionRateLabel.Name = "SessionRateLabel"
+sessionRateLabel.Size = UDim2.new(1, -12, 0, 13)
+sessionRateLabel.Position = UDim2.new(0, 6, 0, 31)
+sessionRateLabel.BackgroundTransparency = 1
+sessionRateLabel.Text = "Total: 0  |  0/H"
+sessionRateLabel.TextColor3 = Color3.fromRGB(220, 235, 245)
+sessionRateLabel.TextSize = 9.5
+sessionRateLabel.Font = Enum.Font.GothamBold
+sessionRateLabel.TextTruncate = Enum.TextTruncate.AtEnd
+sessionRateLabel.TextXAlignment = Enum.TextXAlignment.Center
+sessionRateLabel.Parent = roundTimerGuiBox
+
+local sessionRateStroke = Instance.new("UIStroke")
+sessionRateStroke.Color = Color3.fromRGB(0, 0, 0)
+sessionRateStroke.Thickness = 1
+sessionRateStroke.Parent = sessionRateLabel
+
+local function updateSessionRateLabel()
+	if not sessionRateLabel or not sessionRateLabel.Parent then return end
+	if SessionTokens <= 0 or not SessionStartClock then
+		sessionRateLabel.Text = "Total: 0  |  0/H"
+		return
+	end
+	local elapsed = math.max(os.clock() - SessionStartClock, 0.001)
+	local perHour = math.floor((SessionTokens / elapsed) * 3600 + 0.5)
+	sessionRateLabel.Text = string.format(
+		"Total: %s  |  %s/H",
+		formatCommaInt(SessionTokens),
+		formatCommaInt(perHour)
+	)
+end
+
 local function setVoteStatus(text)
 	if autoVoteLabel and autoVoteLabel.Parent then
 		autoVoteLabel.Text = "Vote: " .. tostring(text)
@@ -254,7 +301,7 @@ end
 
 local barBackground = Instance.new("Frame")
 barBackground.Size = UDim2.new(1, -18, 0, 16)
-barBackground.Position = UDim2.new(0, 9, 0, 44)
+barBackground.Position = UDim2.new(0, 9, 0, 60)
 barBackground.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
 barBackground.BorderSizePixel = 0
 barBackground.ClipsDescendants = true
@@ -347,7 +394,7 @@ Track(RunService.Stepped:Connect(function()
 	end
 end))
 
---// Realtime FPS & Ping Loop
+--// Realtime FPS, Ping & Session Rate Loop
 local frameCount = 0
 local lastFpsUpdate = tick()
 local currentFps = 60
@@ -383,6 +430,8 @@ Track(RunService.RenderStepped:Connect(function()
 		else
 			pingLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
 		end
+
+		updateSessionRateLabel()
 	end
 end))
 
@@ -407,7 +456,7 @@ local function AnimateBar(progress)
 	CurrentTween:Play()
 end
 
---// Reset counter
+--// Reset round counter (keeps SessionTokens & SessionStartClock)
 local function ResetCounter()
 	StartTime = nil
 	Finished = false
@@ -421,9 +470,16 @@ local function ResetCounter()
 	AnimateBar(0)
 end
 
---// Update count (strictly +1 per remote event)
+--// Update count (strictly +1 per remote event; session rate starts on first pickup)
 local function UpdateCount(amount, maximum, extraData)
 	local maxVal = math.max(tonumber(maximum) or DefaultMax, 1)
+
+	-- Track total tokens collected since script execution
+	if not SessionStartClock then
+		SessionStartClock = os.clock()
+	end
+	SessionTokens += 1
+	updateSessionRateLabel()
 
 	if Finished then return end
 
