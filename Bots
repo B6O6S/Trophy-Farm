@@ -173,10 +173,7 @@ local targetStillTimers = {}
 local isResettingFromTargetStill = false
 
 local isMurdererLoopRunning = false
-local lockedTargets = {} -- [Player] = { origSize, origAnchored, origCanCollide }
-
-local TARGET_HRP_SIZE = Vector3.new(10, 10, 10)
-local FRONT_OFFSET = CFrame.new(0, 0, -2)
+local attackedTargets = {} -- Tracks targets hit this round (cleared on respawn/new round)
 
 --------------------------------------------------------------------------------
 -- LIGHTING & ENVIRONMENT OPTIMIZATION
@@ -210,61 +207,6 @@ local function applyCleanSky()
 	end
 end
 pcall(applyCleanSky)
-
---------------------------------------------------------------------------------
--- CLIENT TARGET LOCK & HRP RESIZE HELPERS
---------------------------------------------------------------------------------
-local function restoreTargetRoot(player)
-	local entry = lockedTargets[player]
-	if not entry then return end
-	local char = player and player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if root then
-		pcall(function()
-			root.Size = entry.origSize
-			root.Anchored = entry.origAnchored
-			root.CanCollide = entry.origCanCollide
-		end)
-	end
-	lockedTargets[player] = nil
-end
-
-local function restoreAllLockedTargets()
-	for player in pairs(lockedTargets) do
-		restoreTargetRoot(player)
-	end
-end
-
-local function enforceTargetInFront(player, anchorRootCFrame)
-	local char = player and player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not (root and hum and hum.Health > 0) then
-		restoreTargetRoot(player)
-		return
-	end
-
-	if not lockedTargets[player] then
-		lockedTargets[player] = {
-			origSize = root.Size,
-			origAnchored = root.Anchored,
-			origCanCollide = root.CanCollide,
-		}
-	end
-
-	pcall(function()
-		root.Size = TARGET_HRP_SIZE
-		root.Anchored = true
-		root.CanCollide = false
-		root.AssemblyLinearVelocity = Vector3.zero
-		root.AssemblyAngularVelocity = Vector3.zero
-		root.CFrame = anchorRootCFrame * FRONT_OFFSET
-	end)
-end
-
-Players.PlayerRemoving:Connect(function(player)
-	lockedTargets[player] = nil
-end)
 
 --------------------------------------------------------------------------------
 -- NO COLLISION
@@ -330,7 +272,7 @@ LP.CharacterAdded:Connect(function(char)
 	isResettingFromGun = false
 	isResettingFromTargetStill = false
 	isMurdererLoopRunning = false
-	restoreAllLockedTargets()
+	attackedTargets = {}
 	targetLastPositions = {}
 	targetStillTimers = {}
 	task.spawn(function()
@@ -399,6 +341,67 @@ local function getPlayerData()
 	return myRole, murdererPlayerName, roundIdentifier
 end
 
+local function getKnife()
+	local char = LP.Character
+	if char then
+		local knife = char:FindFirstChild("Knife") or char:FindFirstChild("TheKnife")
+		if knife and knife:IsA("Tool") then
+			return knife
+		end
+		for _, tool in ipairs(char:GetChildren()) do
+			if tool:IsA("Tool") and (tool.Name:lower():find("knife") or tool.Name:lower() == "theknife") then
+				return tool
+			end
+		end
+	end
+
+	local bp = LP:FindFirstChildOfClass("Backpack")
+	if bp then
+		local knife = bp:FindFirstChild("Knife") or bp:FindFirstChild("TheKnife")
+		if knife and knife:IsA("Tool") then
+			return knife
+		end
+		for _, tool in ipairs(bp:GetChildren()) do
+			if tool:IsA("Tool") and (tool.Name:lower():find("knife") or tool.Name:lower() == "theknife") then
+				return tool
+			end
+		end
+	end
+
+	return nil
+end
+
+local function getHandleTouchedRemote()
+	local knife = getKnife()
+	local events = knife and knife:FindFirstChild("Events")
+	local handleTouched = events and events:FindFirstChild("HandleTouched")
+	return (handleTouched and handleTouched:IsA("RemoteEvent")) and handleTouched or nil
+end
+
+local function getTargetTorso(targetPlayer)
+	local char = targetPlayer and targetPlayer.Character
+	if not char then return nil end
+	return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
+end
+
+local function killPlayerRemote(targetPlayer)
+	if not targetPlayer or targetPlayer == LP or isExactWhitelisted(targetPlayer) then
+		return false
+	end
+	local handleTouched = getHandleTouchedRemote()
+	if not handleTouched then
+		return false
+	end
+	local torso = getTargetTorso(targetPlayer)
+	if not torso then
+		return false
+	end
+	local ok = pcall(function()
+		handleTouched:FireServer(torso)
+	end)
+	return ok
+end
+
 local function hasGunTool()
 	local char = LP.Character
 	local bp = LP:FindFirstChild("Backpack")
@@ -452,7 +455,7 @@ task.spawn(function()
 end)
 
 --------------------------------------------------------------------------------
--- MURDERER AUTOMATION LOGIC (FORCED FRONT LOCK + HRP SIZE 10)
+-- MURDERER AUTOMATION LOGIC (HANDLETOUCHED REMOTE, EXEMPT WHITELIST)
 --------------------------------------------------------------------------------
 local MURDERER_TARGET_CFRAME = CFrame.new(-355.0, 113.7, 350.8)
 
@@ -474,32 +477,6 @@ local function runMurdererLogic()
 			end)
 		end
 
-		-- Continuous client-side lock every frame while Murderer loop is active
-		local lockConn
-		lockConn = RunService.Heartbeat:Connect(function()
-			if not isMurdererLoopRunning then
-				restoreAllLockedTargets()
-				if lockConn then lockConn:Disconnect() end
-				return
-			end
-
-			local char = LP.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			local root = char and char:FindFirstChild("HumanoidRootPart")
-			if not (hum and root and hum.Health > 0) then
-				restoreAllLockedTargets()
-				return
-			end
-
-			for _, target in ipairs(Players:GetPlayers()) do
-				if target ~= LP and not isExactWhitelisted(target) then
-					enforceTargetInFront(target, root.CFrame)
-				else
-					restoreTargetRoot(target)
-				end
-			end
-		end)
-
 		while isMurdererLoopRunning do
 			local char = LP.Character
 			local backpack = LP:FindFirstChild("Backpack")
@@ -516,9 +493,10 @@ local function runMurdererLogic()
 				break
 			end
 
-			local knife = char:FindFirstChild("Knife") or (backpack and backpack:FindFirstChild("Knife"))
+			local knife = getKnife()
+			local handleTouched = getHandleTouchedRemote()
 
-			if knife and hasValidMurdererTargets() then
+			if knife and handleTouched and hasValidMurdererTargets() then
 				if backpack and knife.Parent == backpack then
 					pcall(function()
 						humanoid:EquipTool(knife)
@@ -529,26 +507,25 @@ local function runMurdererLogic()
 				for _, target in ipairs(Players:GetPlayers()) do
 					if target ~= LP and not isExactWhitelisted(target) then
 						local targetChar = target.Character
-						if targetChar then
-							local targetHum = targetChar:FindFirstChildOfClass("Humanoid")
-							if targetHum and targetHum.Health > 0 then
-								enforceTargetInFront(target, root.CFrame)
+						local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+						if targetHum and targetHum.Health > 0 then
+							local torso = getTargetTorso(target)
+							if torso then
 								pcall(function()
-									knife:Activate()
+									handleTouched:FireServer(torso)
 								end)
-								task.wait(0.03)
+								attackedTargets[target] = true
+								task.wait(0.05)
 							end
 						end
 					end
 				end
 			end
 
-			task.wait(0.05)
+			task.wait(0.1)
 		end
 
 		isMurdererLoopRunning = false
-		restoreAllLockedTargets()
-		if lockConn then lockConn:Disconnect() end
 	end)
 end
 
@@ -658,7 +635,6 @@ task.spawn(function()
 		local myRole, _ = getPlayerData()
 		if myRole ~= "Murderer" then
 			isMurdererLoopRunning = false
-			restoreAllLockedTargets()
 			local char = LP.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
 
@@ -706,7 +682,7 @@ function CheckRole()
 	if roundIdentifier ~= lastRoundIdentifier then
 		lastRoundIdentifier = roundIdentifier
 		CleanMap()
-		restoreAllLockedTargets()
+		attackedTargets = {}
 
 		if myRole == "Murderer" then
 			runMurdererLogic()
