@@ -20,6 +20,7 @@ local authorizedUsers = {
 if authorizedUsers[localPlayer.UserId] then
 	-- Authorized users get the main script executed once
 	loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Main"))()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Anti%20Void"))()
 else
 	-- Bots get both scripts executed once
 	loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Bots"))()
