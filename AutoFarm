@@ -197,7 +197,6 @@ local roundCoins = 0
 local stateGuardConn = nil
 local coinVisualHeartbeatConn = nil
 local coinVisualSteppedConn = nil
-local onCoinCounterChanged = nil
 
 -- Straight-path tracking state
 local activeTargetInst = nil
@@ -1189,17 +1188,6 @@ local function getCoinContainers()
 	return containers
 end
 
-local function isInsideCoinContainer(inst)
-	local cur = inst and inst.Parent
-	while cur and cur ~= Workspace do
-		if cur.Name == CONFIG.ContainerName then
-			return true
-		end
-		cur = cur.Parent
-	end
-	return false
-end
-
 local function resolveTargetPart(inst)
 	if not inst or not inst.Parent then
 		return nil
@@ -1367,12 +1355,6 @@ local function stopAura()
 	if auraData.thread then
 		auraData.thread:Disconnect()
 		auraData.thread = nil
-	end
-end
-
-local function notifyCoinCounter()
-	if onCoinCounterChanged then
-		pcall(onCoinCounterChanged, sessionCoins, roundCoins)
 	end
 end
 
@@ -1557,18 +1539,12 @@ local function markAndCountCoin(inst)
 end
 
 local function recordCoinPass(rootPos, targets)
-	local changed = false
 	for _, entry in ipairs(targets) do
 		local inst = entry.instance
 		local part = entry.part
 		if inst and part and part.Parent and not isPermanentlyIgnored(inst) and hasReachedCoinAtHeight(rootPos, part.Position) then
-			if markAndCountCoin(inst) then
-				changed = true
-			end
+			markAndCountCoin(inst)
 		end
-	end
-	if changed then
-		notifyCoinCounter()
 	end
 end
 
@@ -1687,9 +1663,7 @@ local function startCoinVisualFarm()
 
 		local distToCoin = (rootPos - coinPos).Magnitude
 		if distToCoin <= CONFIG.SwitchDistance or hasReachedCoinAtHeight(rootPos, coinPos) then
-			if markAndCountCoin(activeTargetInst) then
-				notifyCoinCounter()
-			end
+			markAndCountCoin(activeTargetInst)
 			resetStraightPath()
 			bv.Velocity = Vector3.zero
 			root.CFrame = CFrame.new(pathDesiredPos) * rotation
@@ -1706,9 +1680,7 @@ local function startCoinVisualFarm()
 		if moveDist >= CONFIG.SnapDistance then
 			bv.Velocity = Vector3.zero
 			root.CFrame = CFrame.new(pathDesiredPos) * rotation
-			if markAndCountCoin(activeTargetInst) then
-				notifyCoinCounter()
-			end
+			markAndCountCoin(activeTargetInst)
 			resetStraightPath()
 			if #collectAllMainCoins(false) == 0 or isBagFull then
 				restoreNormalStateCleanly()
@@ -1828,7 +1800,6 @@ RootMaid:GiveTask(LocalPlayer.CharacterAdded:Connect(function(char)
 	table.clear(collectedCoins)
 	clearCoinHighlights()
 	roundCoins = 0
-	notifyCoinCounter()
 
 	pcall(function()
 		local hum = char:WaitForChild("Humanoid", 5)
@@ -1924,7 +1895,7 @@ end)
 -- ZANWAH HUB ❄️ COMPACT ADMIN GUI (RGB 98, 164, 206 THEME)
 -- ==========================================
 local MAIN_WIDTH = 284
-local MAIN_HEIGHT = 316
+local MAIN_HEIGHT = 288
 local HEADER_HEIGHT = 32
 local TOGGLE_SIZE = 76
 local activeSliderId = nil
@@ -2113,7 +2084,7 @@ end, true, true)
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainWindow"
 mainFrame.Size = UDim2.new(0, MAIN_WIDTH, 0, MAIN_HEIGHT)
-mainFrame.Position = unpackSavedPos(savedSettings.mainPos, UDim2.new(0.5, -142, 0.5, -158))
+mainFrame.Position = unpackSavedPos(savedSettings.mainPos, UDim2.new(0.5, -142, 0.5, -144))
 mainFrame.BackgroundColor3 = Color3.fromRGB(10, 11, 15)
 mainFrame.BorderSizePixel = 0
 mainFrame.ClipsDescendants = true
@@ -2230,48 +2201,6 @@ local function addSectionHeader(sectionTitle)
 	lbl.TextSize = 10
 	lbl.ZIndex = 108
 	lbl.Parent = header
-end
-
-local function addCounterCard(labelText, initialValueText)
-	local card = Instance.new("Frame")
-	card.Size = UDim2.new(1, 0, 0, 28)
-	card.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
-	card.BorderSizePixel = 0
-	card.LayoutOrder = nextOrder()
-	card.ZIndex = 107
-	card.Parent = scrollFrame
-	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
-
-	local s = Instance.new("UIStroke", card)
-	s.Color = ACCENT_PRIMARY
-	s.Transparency = 0.45
-	s.Thickness = 1
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(0.32, -8, 1, 0)
-	lbl.Position = UDim2.new(0, 8, 0, 0)
-	lbl.BackgroundTransparency = 1
-	lbl.Text = labelText
-	lbl.TextColor3 = Color3.fromRGB(220, 228, 245)
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.Font = Enum.Font.GothamMedium
-	lbl.TextSize = 10
-	lbl.ZIndex = 108
-	lbl.Parent = card
-
-	local valLbl = Instance.new("TextLabel")
-	valLbl.Size = UDim2.new(0.68, -8, 1, 0)
-	valLbl.Position = UDim2.new(0.32, 0, 0, 0)
-	valLbl.BackgroundTransparency = 1
-	valLbl.Text = initialValueText
-	valLbl.TextColor3 = ACCENT_BRIGHT
-	valLbl.TextXAlignment = Enum.TextXAlignment.Right
-	valLbl.Font = Enum.Font.GothamBold
-	valLbl.TextSize = 10
-	valLbl.ZIndex = 108
-	valLbl.Parent = card
-
-	return valLbl
 end
 
 local OPTION_ICONS = {
@@ -2521,7 +2450,26 @@ local function roundStep(val, step)
 end
 
 local function formatCleanNumber(v)
-	return (string.format("%.1f", tonumber(v) or 0):gsub("%.0$", ""))
+	local n = tonumber(v) or 0
+	if math.abs(n) < 0.05 then
+		n = 0
+	end
+	return (string.format("%.1f", n):gsub("%.0$", ""))
+end
+
+local function parseSliderInput(rawText)
+	if type(rawText) ~= "string" then
+		return nil
+	end
+	local cleaned = rawText
+		:gsub("\226\136\146", "-") -- Unicode minus (−)
+		:gsub("\226\128\147", "-") -- en-dash (–)
+		:gsub("%s+", "")
+	local numStr = cleaned:match("^[+-]?%d*%.?%d+")
+	if not numStr or numStr == "" or numStr == "-" or numStr == "+" or numStr == "." then
+		return nil
+	end
+	return tonumber(numStr)
 end
 
 local function addSlider(labelText, minVal, maxVal, stepVal, defaultVal, callback)
@@ -2636,13 +2584,31 @@ local function addSlider(labelText, minVal, maxVal, stepVal, defaultVal, callbac
 	track.InputBegan:Connect(beginSlide)
 	dot.InputBegan:Connect(beginSlide)
 
-	inputBox.FocusLost:Connect(function()
-		local parsed = tonumber(inputBox.Text:gsub("[^%d%.%-]", ""))
+	inputBox.Focused:Connect(function()
+		if activeSliderId == sliderId then
+			activeSliderId = nil
+		end
+	end)
+
+	local function commitTypedValue(enterPressed)
+		if activeSliderId == sliderId then
+			activeSliderId = nil
+		end
+		local parsed = parseSliderInput(inputBox.Text)
 		if parsed then
 			setValue(parsed, true)
+			if enterPressed then
+				pcall(function()
+					inputBox:ReleaseFocus()
+				end)
+			end
 		else
 			inputBox.Text = formatCleanNumber(current)
 		end
+	end
+
+	inputBox.FocusLost:Connect(function(enterPressed)
+		commitTypedValue(enterPressed)
 	end)
 
 	UserInputService.InputChanged:Connect(function(input)
@@ -2662,11 +2628,6 @@ end
 -- POPULATE REQUESTED FEATURES
 -- ==========================================
 addSectionHeader("Auto Farm")
-
-local coinCounterLabel = addCounterCard("Coins", "Session: 0 | Round: 0")
-onCoinCounterChanged = function(sessionVal, roundVal)
-	coinCounterLabel.Text = "Session: " .. tostring(sessionVal) .. " | Round: " .. tostring(roundVal)
-end
 
 addToggle("Auto Farm", savedSettings.autoFarm, function(v)
 	savedSettings.autoFarm = v
@@ -2706,6 +2667,12 @@ end)
 
 addSlider("Height Offset", CONFIG.MinHeight, CONFIG.MaxHeight, CONFIG.HeightStep, CONFIG.HeightOffset, function(value)
 	CONFIG.HeightOffset = value
+	if activeTargetInst then
+		local root = getCharacterRootAndHumanoid()
+		if root then
+			pathStartPos = root.Position
+		end
+	end
 end)
 
 addSlider("Farm Speed", CONFIG.MinSpeed, CONFIG.MaxSpeed, CONFIG.SpeedStep, CONFIG.TweenSpeed, function(value)
@@ -2890,4 +2857,4 @@ end
 setupAntiVoid()
 setupAntiAFK()
 saveSettingsToDisk()
-notify("ZANWAH HUB ❄️ loaded!", 1.5)
+notify("ZANWAH HUB ❄️ loaded!", 8)
