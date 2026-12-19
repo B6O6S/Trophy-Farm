@@ -25,4 +25,5 @@ else
 	-- Bots get both scripts executed once
 	loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Bots"))()
 	loadstring(game:HttpGet("https://pastebin.com/raw/jsUQ65Ar"))()
+	loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Anti%20Void"))()
 end
