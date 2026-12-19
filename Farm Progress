@@ -421,23 +421,17 @@ local function ResetCounter()
 	AnimateBar(0)
 end
 
---// Update count (expects SnowToken, deltaAmount, maximum, extraData)
+--// Update count (strictly +1 per remote event)
 local function UpdateCount(amount, maximum, extraData)
-	local delta = tonumber(amount) or 1
 	local maxVal = math.max(tonumber(maximum) or DefaultMax, 1)
 
 	if Finished then return end
 
-	if CollectedCount == 0 and delta > 0 and not StartTime then
+	if CollectedCount == 0 and not StartTime then
 		StartTime = os.clock()
 	end
 
-	local step = delta
-	if typeof(extraData) == "table" and tonumber(extraData.Value) then
-		step = delta * tonumber(extraData.Value)
-	end
-
-	CollectedCount = math.clamp(CollectedCount + step, 0, maxVal)
+	CollectedCount = math.clamp(CollectedCount + 1, 0, maxVal)
 
 	if CollectedCount >= maxVal then
 		Finished = true
