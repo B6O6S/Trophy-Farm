@@ -29,13 +29,10 @@ end
 
 local Running = true
 local TrackedTypes = {
-	Candy = true,
-	Coin = true,
-	Token = true,
-	Beachballs = true,
-	Beachball = true,
+	SnowToken = true,
 }
 
+local DefaultMax = 50
 local AccentColor = Color3.fromRGB(98, 164, 206)
 local CompletedColor = Color3.fromRGB(0, 220, 80)
 local IconAssetId = "rbxassetid://73114502866609"
@@ -140,6 +137,7 @@ local Connections = {}
 local CurrentTween
 local StartTime
 local Finished = false
+local CollectedCount = 0
 
 local function Track(connection)
 	table.insert(Connections, connection)
@@ -156,17 +154,7 @@ local function formatDuration(totalSeconds)
 	return string.format("%ds", seconds)
 end
 
-local function getRoundTimerText()
-	local part = Workspace:FindFirstChild("RoundTimerPart")
-	local surfaceGui = part and part:FindFirstChild("SurfaceGui")
-	local timerObj = surfaceGui and surfaceGui:FindFirstChild("Timer")
-	if timerObj and timerObj.Text ~= nil and tostring(timerObj.Text) ~= "" then
-		return tostring(timerObj.Text)
-	end
-	return nil
-end
-
---// Create GUI
+--// Create GUI (compact, moved slightly down, no round timer)
 local playerGui = localPlayer:WaitForChild("PlayerGui", 30)
 if not playerGui then return end
 
@@ -183,26 +171,26 @@ timerGui.IgnoreGuiInset = true
 timerGui.Parent = playerGui
 
 local roundTimerGuiBox = Instance.new("Frame")
-roundTimerGuiBox.Size = UDim2.new(0, 230, 0, 108)
-roundTimerGuiBox.Position = UDim2.new(0.5, -115, 0, 10)
+roundTimerGuiBox.Size = UDim2.new(0, 192, 0, 68)
+roundTimerGuiBox.Position = UDim2.new(0.5, -96, 0, 26)
 roundTimerGuiBox.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-roundTimerGuiBox.BackgroundTransparency = 0.1
+roundTimerGuiBox.BackgroundTransparency = 0.12
 roundTimerGuiBox.BorderSizePixel = 0
 roundTimerGuiBox.Visible = true
 roundTimerGuiBox.Parent = timerGui
 
-Instance.new("UICorner", roundTimerGuiBox).CornerRadius = UDim.new(0, 12)
+Instance.new("UICorner", roundTimerGuiBox).CornerRadius = UDim.new(0, 10)
 
 local timerStroke = Instance.new("UIStroke")
 timerStroke.Color = AccentColor
-timerStroke.Thickness = 1.5
+timerStroke.Thickness = 1.25
 timerStroke.Parent = roundTimerGuiBox
 
 --// FPS & Ping Row
 local statsBar = Instance.new("Frame")
 statsBar.Name = "FpsPingBar"
-statsBar.Size = UDim2.new(1, -24, 0, 16)
-statsBar.Position = UDim2.new(0, 12, 0, 5)
+statsBar.Size = UDim2.new(1, -16, 0, 13)
+statsBar.Position = UDim2.new(0, 8, 0, 4)
 statsBar.BackgroundTransparency = 1
 statsBar.Parent = roundTimerGuiBox
 
@@ -213,14 +201,14 @@ fpsLabel.Position = UDim2.new(0, 0, 0, 0)
 fpsLabel.BackgroundTransparency = 1
 fpsLabel.Text = "60 FPS"
 fpsLabel.TextColor3 = Color3.fromRGB(0, 255, 120)
-fpsLabel.TextSize = 10
+fpsLabel.TextSize = 9
 fpsLabel.Font = Enum.Font.GothamBold
 fpsLabel.TextXAlignment = Enum.TextXAlignment.Center
 fpsLabel.Parent = statsBar
 
 local fpsStroke = Instance.new("UIStroke")
 fpsStroke.Color = Color3.fromRGB(0, 0, 0)
-fpsStroke.Thickness = 1.2
+fpsStroke.Thickness = 1
 fpsStroke.Parent = fpsLabel
 
 local pingLabel = Instance.new("TextLabel")
@@ -230,41 +218,24 @@ pingLabel.Position = UDim2.new(0.5, 0, 0, 0)
 pingLabel.BackgroundTransparency = 1
 pingLabel.Text = "0ms"
 pingLabel.TextColor3 = Color3.fromRGB(0, 255, 120)
-pingLabel.TextSize = 10
+pingLabel.TextSize = 9
 pingLabel.Font = Enum.Font.GothamBold
 pingLabel.TextXAlignment = Enum.TextXAlignment.Center
 pingLabel.Parent = statsBar
 
 local pingStroke = Instance.new("UIStroke")
 pingStroke.Color = Color3.fromRGB(0, 0, 0)
-pingStroke.Thickness = 1.2
+pingStroke.Thickness = 1
 pingStroke.Parent = pingLabel
-
-local roundTimerLabel = Instance.new("TextLabel")
-roundTimerLabel.Name = "TimerTextLabel"
-roundTimerLabel.Size = UDim2.new(1, -12, 0, 22)
-roundTimerLabel.Position = UDim2.new(0, 6, 0, 21)
-roundTimerLabel.BackgroundTransparency = 1
-roundTimerLabel.Text = "Round: --"
-roundTimerLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-roundTimerLabel.TextSize = 13
-roundTimerLabel.Font = Enum.Font.GothamBold
-roundTimerLabel.TextXAlignment = Enum.TextXAlignment.Center
-roundTimerLabel.Parent = roundTimerGuiBox
-
-local timerLabelStroke = Instance.new("UIStroke")
-timerLabelStroke.Color = Color3.fromRGB(0, 0, 0)
-timerLabelStroke.Thickness = 1.5
-timerLabelStroke.Parent = roundTimerLabel
 
 local autoVoteLabel = Instance.new("TextLabel")
 autoVoteLabel.Name = "AutoVoteStatusLabel"
-autoVoteLabel.Size = UDim2.new(1, -16, 0, 18)
-autoVoteLabel.Position = UDim2.new(0, 8, 0, 43)
+autoVoteLabel.Size = UDim2.new(1, -12, 0, 14)
+autoVoteLabel.Position = UDim2.new(0, 6, 0, 18)
 autoVoteLabel.BackgroundTransparency = 1
 autoVoteLabel.Text = "Vote: Scanning..."
 autoVoteLabel.TextColor3 = Color3.fromRGB(190, 225, 245)
-autoVoteLabel.TextSize = 11
+autoVoteLabel.TextSize = 9.5
 autoVoteLabel.Font = Enum.Font.GothamMedium
 autoVoteLabel.TextTruncate = Enum.TextTruncate.AtEnd
 autoVoteLabel.TextXAlignment = Enum.TextXAlignment.Center
@@ -272,7 +243,7 @@ autoVoteLabel.Parent = roundTimerGuiBox
 
 local autoVoteStroke = Instance.new("UIStroke")
 autoVoteStroke.Color = Color3.fromRGB(0, 0, 0)
-autoVoteStroke.Thickness = 1.2
+autoVoteStroke.Thickness = 1
 autoVoteStroke.Parent = autoVoteLabel
 
 local function setVoteStatus(text)
@@ -282,8 +253,8 @@ local function setVoteStatus(text)
 end
 
 local barBackground = Instance.new("Frame")
-barBackground.Size = UDim2.new(1, -24, 0, 18)
-barBackground.Position = UDim2.new(0, 12, 0, 72)
+barBackground.Size = UDim2.new(1, -18, 0, 16)
+barBackground.Position = UDim2.new(0, 9, 0, 44)
 barBackground.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
 barBackground.BorderSizePixel = 0
 barBackground.ClipsDescendants = true
@@ -316,11 +287,11 @@ listLayout.FillDirection = Enum.FillDirection.Horizontal
 listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 listLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 listLayout.SortOrder = Enum.SortOrder.LayoutOrder
-listLayout.Padding = UDim.new(0, 4)
+listLayout.Padding = UDim.new(0, 3)
 listLayout.Parent = contentHolder
 
 local candyImageInsideBar = Instance.new("ImageLabel")
-candyImageInsideBar.Size = UDim2.new(0, 16, 0, 16)
+candyImageInsideBar.Size = UDim2.new(0, 13, 0, 13)
 candyImageInsideBar.BackgroundTransparency = 1
 candyImageInsideBar.Image = IconAssetId
 candyImageInsideBar.ScaleType = Enum.ScaleType.Fit
@@ -333,14 +304,14 @@ candiesCountInsideLabel.AutomaticSize = Enum.AutomaticSize.X
 candiesCountInsideLabel.BackgroundTransparency = 1
 candiesCountInsideLabel.Text = "0 / 50"
 candiesCountInsideLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-candiesCountInsideLabel.TextSize = 11
+candiesCountInsideLabel.TextSize = 10
 candiesCountInsideLabel.Font = Enum.Font.GothamBold
 candiesCountInsideLabel.LayoutOrder = 2
 candiesCountInsideLabel.Parent = contentHolder
 
 local candiesTextStroke = Instance.new("UIStroke")
 candiesTextStroke.Color = Color3.fromRGB(0, 0, 0)
-candiesTextStroke.Thickness = 1.5
+candiesTextStroke.Thickness = 1.25
 candiesTextStroke.Parent = candiesCountInsideLabel
 
 --// Always No Collision With Other Players + FallenPartsDestroyHeight
@@ -376,7 +347,7 @@ Track(RunService.Stepped:Connect(function()
 	end
 end))
 
---// Realtime FPS, Ping & Round Timer Loop
+--// Realtime FPS & Ping Loop
 local frameCount = 0
 local lastFpsUpdate = tick()
 local currentFps = 60
@@ -385,9 +356,6 @@ local currentPingVal = 0
 Track(RunService.RenderStepped:Connect(function()
 	if not Running then return end
 	frameCount += 1
-
-	local rtText = getRoundTimerText()
-	roundTimerLabel.Text = rtText and ("Round: " .. rtText) or "Round: --"
 
 	local elapsed = tick() - lastFpsUpdate
 	if elapsed >= 1 then
@@ -443,10 +411,9 @@ end
 local function ResetCounter()
 	StartTime = nil
 	Finished = false
+	CollectedCount = 0
 
-	local rtText = getRoundTimerText()
-	roundTimerLabel.Text = rtText and ("Round: " .. rtText) or "Round: --"
-	candiesCountInsideLabel.Text = "0 / 50"
+	candiesCountInsideLabel.Text = "0 / " .. tostring(DefaultMax)
 
 	bar.BackgroundColor3 = AccentColor
 	timerStroke.Color = AccentColor
@@ -454,21 +421,25 @@ local function ResetCounter()
 	AnimateBar(0)
 end
 
---// Update count
-local function UpdateCount(amount, maximum)
-	amount = tonumber(amount) or 0
-	maximum = math.max(tonumber(maximum) or 50, 1)
-	amount = math.clamp(amount, 0, maximum)
+--// Update count (expects SnowToken, deltaAmount, maximum, extraData)
+local function UpdateCount(amount, maximum, extraData)
+	local delta = tonumber(amount) or 1
+	local maxVal = math.max(tonumber(maximum) or DefaultMax, 1)
 
 	if Finished then return end
 
-	-- Start collect timer on first pickup (hidden until full)
-	if amount > 0 and not StartTime then
+	if CollectedCount == 0 and delta > 0 and not StartTime then
 		StartTime = os.clock()
 	end
 
-	-- Full collection: show "FULL IN ..." inside the bar
-	if amount >= maximum then
+	local step = delta
+	if typeof(extraData) == "table" and tonumber(extraData.Value) then
+		step = delta * tonumber(extraData.Value)
+	end
+
+	CollectedCount = math.clamp(CollectedCount + step, 0, maxVal)
+
+	if CollectedCount >= maxVal then
 		Finished = true
 
 		local elapsed = StartTime and (os.clock() - StartTime) or 0
@@ -483,17 +454,44 @@ local function UpdateCount(amount, maximum)
 
 	candiesCountInsideLabel.Text = string.format(
 		"%d / %d",
-		amount,
-		maximum
+		CollectedCount,
+		maxVal
 	)
 
-	AnimateBar(amount / maximum)
+	AnimateBar(CollectedCount / maxVal)
+end
+
+--// Check if the event belongs to localPlayer (if a player reference is provided)
+local function isLocalPlayerEvent(extraData, maybePlayer)
+	if typeof(maybePlayer) == "Instance" and maybePlayer:IsA("Player") then
+		return maybePlayer == localPlayer
+	end
+	if type(maybePlayer) == "string" then
+		return maybePlayer == localPlayer.Name
+	end
+	if type(maybePlayer) == "number" then
+		return maybePlayer == localPlayer.UserId
+	end
+
+	if typeof(extraData) == "table" then
+		local p = extraData.Player or extraData.player or extraData.Owner or extraData.User
+		if typeof(p) == "Instance" and p:IsA("Player") then
+			return p == localPlayer
+		elseif type(p) == "string" then
+			return p == localPlayer.Name
+		elseif type(p) == "number" then
+			return p == localPlayer.UserId
+		end
+	end
+
+	-- No player field in the payload means the server only fired it to this client
+	return true
 end
 
 --// Remote listener
-Track(Remote.OnClientEvent:Connect(function(coinType, amount, maximum)
-	if TrackedTypes[coinType] then
-		UpdateCount(amount, maximum)
+Track(Remote.OnClientEvent:Connect(function(coinType, amount, maximum, extraData, maybePlayer)
+	if TrackedTypes[coinType] and isLocalPlayerEvent(extraData, maybePlayer) then
+		UpdateCount(amount, maximum, extraData)
 	end
 end))
 
