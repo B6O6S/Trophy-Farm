@@ -1,5 +1,5 @@
 -- ZANWAH HUB ❄️ (Delta / Mobile Compatible)
--- Streamlined Feature Set + Bag-Gated Auto Kill All + Upgraded Predictive Safe-Zone Auto Shoot Murderer + Straight-Path CoinVisual Farm + Avoid Murderer + Highlight Coins
+-- Streamlined Feature Set + Bag-Gated Auto Kill All (Friend-Aware + Final Max-Bag Kill) + Upgraded Predictive Safe-Zone Auto Shoot Murderer + Straight-Path CoinVisual Farm + Avoid Murderer + Highlight Coins
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -127,7 +127,6 @@ local autoKillAllEnabled = false
 local autoResetMurdEnabled = false
 local autoResetSheriffEnabled = false
 local autoGrabGunEnabled = false
-local autoKillExceptOneEnabled = false
 local coinAuraEnabled = false
 local afkFarmModeEnabled = false
 local avoidMurdererEnabled = false
@@ -146,7 +145,8 @@ local afkFarmThread = nil
 local afkConnection = nil
 local sheriffFlingMaid = nil
 local autoResetMurdLoopThread = nil
-local hasExecutedExceptOneThisLife = false
+local protectedTargetUserId = nil
+local hasKilledProtectedAfterMax = false
 local isFarmEngaged = false
 
 local SHERIFF_RESET_ATTEMPTS = 3
@@ -231,7 +231,6 @@ local savedSettings = {
 	autoResetMurd = false,
 	autoResetSheriff = false,
 	autoGrabGun = false,
-	autoKillExceptOne = false,
 	coinAura = false,
 	afkMode = false,
 	mainPos = { 0.5, -142, 0.5, -158 },
@@ -1093,8 +1092,79 @@ local function teleportToSafeZoneForKill()
 	end
 end
 
-local function killAll()
-	if not isBagFull then
+local function isFriendWithLocal(plr)
+	if not plr or plr == LocalPlayer then
+		return false
+	end
+	local ok, res = pcall(function()
+		return LocalPlayer:IsFriendsWith(plr.UserId)
+	end)
+	return ok and res == true
+end
+
+local function getOrPickProtectedTarget()
+	if protectedTargetUserId then
+		local existing = Players:GetPlayerByUserId(protectedTargetUserId)
+		if existing and existing ~= LocalPlayer and isTargetAlive(existing) then
+			return existing
+		end
+	end
+
+	local friends = {}
+	local others = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and p.Character and isTargetAlive(p) then
+			if isFriendWithLocal(p) then
+				table.insert(friends, p)
+			else
+				table.insert(others, p)
+			end
+		end
+	end
+
+	local chosen = nil
+	if #friends > 0 then
+		chosen = friends[math.random(1, #friends)]
+	elseif #others > 0 then
+		chosen = others[math.random(1, #others)]
+	end
+
+	protectedTargetUserId = chosen and chosen.UserId or nil
+	return chosen
+end
+
+local function killAllExceptFriendOrOne()
+	local knife = getKnife()
+	local handleTouched = knife and knife:FindFirstChild("Events") and knife.Events:FindFirstChild("HandleTouched")
+	if not handleTouched then
+		return false
+	end
+
+	local protectedPlr = getOrPickProtectedTarget()
+	local targets = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and p ~= protectedPlr and p.Character then
+			local upperTorso = p.Character:FindFirstChild("UpperTorso")
+			if upperTorso then
+				table.insert(targets, upperTorso)
+			end
+		end
+	end
+
+	if #targets < 1 then
+		return false
+	end
+
+	teleportToSafeZoneForKill()
+	for _, upperTorso in ipairs(targets) do
+		handleTouched:FireServer(upperTorso)
+		task.wait(0.05)
+	end
+	return true
+end
+
+local function finishKillRemainingTarget()
+	if hasKilledProtectedAfterMax then
 		return
 	end
 	local knife = getKnife()
@@ -1102,7 +1172,19 @@ local function killAll()
 	if not handleTouched then
 		return
 	end
+
+	local targetPlr = protectedTargetUserId and Players:GetPlayerByUserId(protectedTargetUserId) or nil
 	teleportToSafeZoneForKill()
+
+	if targetPlr and targetPlr ~= LocalPlayer and targetPlr.Character then
+		local upperTorso = targetPlr.Character:FindFirstChild("UpperTorso")
+		if upperTorso then
+			handleTouched:FireServer(upperTorso)
+			hasKilledProtectedAfterMax = true
+			return
+		end
+	end
+
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= LocalPlayer and p.Character then
 			local upperTorso = p.Character:FindFirstChild("UpperTorso")
@@ -1111,35 +1193,18 @@ local function killAll()
 			end
 		end
 	end
+	hasKilledProtectedAfterMax = true
 end
 
-local function killAllExceptOne()
-	local knife = getKnife()
-	local handleTouched = knife and knife:FindFirstChild("Events") and knife.Events:FindFirstChild("HandleTouched")
-	if not handleTouched then
-		return false
+local function killAll()
+	if not hasKnife() then
+		return
 	end
-	local torsos = {}
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LocalPlayer and p.Character then
-			local upperTorso = p.Character:FindFirstChild("UpperTorso")
-			if upperTorso then
-				table.insert(torsos, upperTorso)
-			end
-		end
+	if not isBagFull then
+		killAllExceptFriendOrOne()
+		return
 	end
-	if #torsos < 1 then
-		return false
-	end
-	teleportToSafeZoneForKill()
-	local protected = torsos[math.random(1, #torsos)]
-	for _, upperTorso in ipairs(torsos) do
-		if upperTorso ~= protected then
-			handleTouched:FireServer(upperTorso)
-			task.wait(0.05)
-		end
-	end
-	return true
+	finishKillRemainingTarget()
 end
 
 -- ==========================================
@@ -1790,7 +1855,8 @@ RootMaid:GiveTask(LocalPlayer.CharacterAdded:Connect(function(char)
 	isBagFull = false
 	hasTeleportedToSafeZone = false
 	isShootingActive = false
-	hasExecutedExceptOneThisLife = false
+	protectedTargetUserId = nil
+	hasKilledProtectedAfterMax = false
 	table.clear(ignoredSheriffs)
 	resetMotionTracker()
 	resetStraightPath()
@@ -1839,6 +1905,8 @@ task.spawn(function()
 	local TeleportToPart = gameplay:FindFirstChild("TeleportToPart")
 	if TeleportToPart then
 		RootMaid:GiveTask(TeleportToPart.OnClientEvent:Connect(function(spawnPart)
+			protectedTargetUserId = nil
+			hasKilledProtectedAfterMax = false
 			table.clear(ignoredSheriffs)
 			table.clear(collectedCoins)
 			table.clear(enteredCoins)
@@ -2707,10 +2775,16 @@ addToggle("Auto Kill All", savedSettings.autoKillAll, function(v)
 	savedSettings.autoKillAll = v
 	autoKillAllEnabled = v
 	if v then
+		protectedTargetUserId = nil
+		hasKilledProtectedAfterMax = false
 		task.spawn(function()
 			while autoKillAllEnabled do
-				if isBagFull and hasKnife() then
-					killAll()
+				if hasKnife() then
+					if not isBagFull then
+						killAllExceptFriendOrOne()
+					elseif not hasKilledProtectedAfterMax then
+						finishKillRemainingTarget()
+					end
 				end
 				task.wait(0.25)
 			end
@@ -2756,23 +2830,6 @@ addToggle("Auto Grab Gun", savedSettings.autoGrabGun, function(v)
 	end
 end)
 
-addToggle("Auto Kill All Except 1 (Murderer)", savedSettings.autoKillExceptOne, function(v)
-	savedSettings.autoKillExceptOne = v
-	autoKillExceptOneEnabled = v
-	if v then
-		task.spawn(function()
-			while autoKillExceptOneEnabled do
-				if not hasExecutedExceptOneThisLife and hasKnife() then
-					hasExecutedExceptOneThisLife = true
-					task.wait(0.5)
-					killAllExceptOne()
-				end
-				task.wait(0.25)
-			end
-		end)
-	end
-end)
-
 -- ==========================================
 -- WINDOW CONTROLS & CLEANUP
 -- ==========================================
@@ -2805,7 +2862,6 @@ local function fullCleanup()
 	autoResetMurdEnabled = false
 	autoResetSheriffEnabled = false
 	autoGrabGunEnabled = false
-	autoKillExceptOneEnabled = false
 	coinAuraEnabled = false
 	afkFarmModeEnabled = false
 	avoidMurdererEnabled = false
@@ -2813,6 +2869,8 @@ local function fullCleanup()
 	isBagFull = false
 	hasTeleportedToSafeZone = false
 	isShootingActive = false
+	protectedTargetUserId = nil
+	hasKilledProtectedAfterMax = false
 
 	table.clear(ignoredSheriffs)
 	table.clear(collectedCoins)
@@ -2857,4 +2915,4 @@ end
 setupAntiVoid()
 setupAntiAFK()
 saveSettingsToDisk()
-notify("ZANWAH HUB ❄️ loaded!", 8)
+notify("ZANWAH HUB ❄️ loaded!", 10)
