@@ -1155,7 +1155,6 @@ local function killAllExceptFriendOrOne()
 		return false
 	end
 
-	teleportToSafeZoneForKill()
 	for _, upperTorso in ipairs(targets) do
 		handleTouched:FireServer(upperTorso)
 		task.wait(0.05)
@@ -2915,4 +2914,4 @@ end
 setupAntiVoid()
 setupAntiAFK()
 saveSettingsToDisk()
-notify("ZANWAH HUB ❄️ loaded!", 10)
+notify("ZANWAH HUB ❄️ loaded!", 8)
