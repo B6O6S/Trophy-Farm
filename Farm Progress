@@ -69,7 +69,7 @@ local ORDER = {
 }
 
 local BLACKLISTED_MAPS = {
-	["snowball fight"] = true,
+	["Snowball Fight!"] = true,
 }
 
 local N = #ORDER
