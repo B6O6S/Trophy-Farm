@@ -68,6 +68,10 @@ local ORDER = {
 	"Mil Base",
 }
 
+local BLACKLISTED_MAPS = {
+	["snowball fight"] = true,
+}
+
 local N = #ORDER
 
 local function normalize(s)
@@ -78,6 +82,23 @@ end
 local function stripParen(s)
 	local p = string.find(s, " (", 1, true)
 	return p and s:sub(1, p - 1) or s
+end
+
+local function isBlacklistedMap(raw)
+	local low = normalize(raw)
+	if low == "" then
+		return false
+	end
+	local clean = stripParen(low)
+	if BLACKLISTED_MAPS[low] or BLACKLISTED_MAPS[clean] then
+		return true
+	end
+	for banned in pairs(BLACKLISTED_MAPS) do
+		if string.find(clean, banned, 1, true) then
+			return true
+		end
+	end
+	return false
 end
 
 local RANK_SMALL, BASE, SHORT = {}, {}, {}
@@ -587,12 +608,13 @@ local function getOpenPads()
 			local gui = pad and pad:FindFirstChild("VoteInfoGui")
 			local container = gui and gui:FindFirstChild("Container")
 			local label = container and container:FindFirstChild("MapName")
-			if trigger and label and (not gui or gui.Enabled ~= false) and tostring(label.Text) ~= "" then
+			local mapText = label and tostring(label.Text) or ""
+			if trigger and label and (not gui or gui.Enabled ~= false) and mapText ~= "" and not isBlacklistedMap(mapText) then
 				table.insert(open, {
 					trigger = trigger,
 					gui = gui,
-					map = tostring(label.Text),
-					rank = getSmallRank(label.Text),
+					map = mapText,
+					rank = getSmallRank(mapText),
 				})
 			end
 		end
@@ -613,12 +635,13 @@ local function getOpenPads()
 					local gui = pad:FindFirstChild("VoteInfoGui")
 					local container = gui and gui:FindFirstChild("Container")
 					local label = container and container:FindFirstChild("MapName")
-					if trigger and label and (not gui or gui.Enabled ~= false) and tostring(label.Text) ~= "" then
+					local mapText = label and tostring(label.Text) or ""
+					if trigger and label and (not gui or gui.Enabled ~= false) and mapText ~= "" and not isBlacklistedMap(mapText) then
 						table.insert(open, {
 							trigger = trigger,
 							gui = gui,
-							map = tostring(label.Text),
-							rank = getSmallRank(label.Text),
+							map = mapText,
+							rank = getSmallRank(mapText),
 						})
 					end
 				end
