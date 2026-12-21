@@ -154,7 +154,7 @@ end)
 --------------------------------------------------------------------------------
 -- GRAPHICS QUALITY & MAX FPS OPTIMIZATION
 --------------------------------------------------------------------------------
-local MAX_FPS_CAP = 15
+local MAX_FPS_CAP = 9999
 
 local function applyMaxFps()
 	pcall(function()
