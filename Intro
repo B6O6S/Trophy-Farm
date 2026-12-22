@@ -113,8 +113,12 @@ local coreGuiTypes = {
 	Enum.CoreGuiType.SelfView
 }
 local previousCoreGuiState = {}
+local coreGuiHidden = false
 
 local function setIntroCoreGuiHidden(hidden)
+	if hidden == coreGuiHidden then return end
+	coreGuiHidden = hidden
+
 	for _, guiType in ipairs(coreGuiTypes) do
 		local ok = pcall(function()
 			if hidden then
@@ -159,8 +163,8 @@ fadeFrame.Parent = screenGui
 -- 2. Main Container (Centers everything smoothly)
 local mainContainer = Instance.new("Frame")
 mainContainer.Name = "MainContainer"
-mainContainer.Size = UDim2.new(0, 400, 0, 350)
-mainContainer.Position = UDim2.new(0.5, -200, 0.5, -175)
+mainContainer.Size = UDim2.new(0, 400, 0, 400)
+mainContainer.Position = UDim2.new(0.5, -200, 0.5, -200)
 mainContainer.BackgroundTransparency = 1
 mainContainer.ZIndex = 101
 mainContainer.Parent = screenGui
@@ -295,11 +299,40 @@ percentLabel.TextTransparency = 1
 percentLabel.ZIndex = 102
 percentLabel.Parent = mainContainer
 
--- 6. Custom Arabic Text ("يلعن سمير يا شيخ" - Colored Red)
+-- 6. Skip Intro Button (Centered directly under the loading bar & percentage)
+local skipButton = Instance.new("TextButton")
+skipButton.Name = "SkipButton"
+skipButton.Size = UDim2.new(0, 118, 0, 34)
+skipButton.Position = UDim2.new(0.5, -59, 0, 246)
+skipButton.BackgroundColor3 = Color3.fromRGB(20, 24, 32)
+skipButton.BackgroundTransparency = 1
+skipButton.BorderSizePixel = 0
+skipButton.AutoButtonColor = false
+skipButton.Font = Enum.Font.GothamBold
+skipButton.Text = "SKIP INTRO"
+skipButton.TextColor3 = Color3.fromRGB(235, 242, 248)
+skipButton.TextTransparency = 1
+skipButton.TextSize = 13
+skipButton.ZIndex = 200
+skipButton.Active = true
+skipButton.Parent = mainContainer
+
+local skipCorner = Instance.new("UICorner")
+skipCorner.CornerRadius = UDim.new(0.25, 0)
+skipCorner.Parent = skipButton
+
+local skipStroke = Instance.new("UIStroke")
+skipStroke.Color = accentColor
+skipStroke.Thickness = 1.5
+skipStroke.Transparency = 1
+skipStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+skipStroke.Parent = skipButton
+
+-- 7. Custom Arabic Text ("يلعن سمير يا شيخ" - Colored Red)
 local arabicLabel = Instance.new("TextLabel")
 arabicLabel.Name = "ArabicLabel"
 arabicLabel.Size = UDim2.new(1, 0, 0, 50)
-arabicLabel.Position = UDim2.new(0, 0, 0, 250)
+arabicLabel.Position = UDim2.new(0, 0, 0, 296)
 arabicLabel.BackgroundTransparency = 1
 arabicLabel.Font = Enum.Font.GothamBold
 arabicLabel.Text = "يلعن سمير يا شيخ"
@@ -309,21 +342,89 @@ arabicLabel.TextTransparency = 1
 arabicLabel.ZIndex = 102
 arabicLabel.Parent = mainContainer
 
+-- Track active intro sounds so skipping stops them cleanly
+local activeSounds = {}
+local introFinished = false
+local introThread = nil
+
+local function stopActiveSounds()
+	for _, sound in ipairs(activeSounds) do
+		if sound and sound.Parent then
+			pcall(function()
+				sound:Stop()
+				sound:Destroy()
+			end)
+		end
+	end
+	table.clear(activeSounds)
+end
+
+local function cleanupIntro()
+	if introFinished then return end
+	introFinished = true
+
+	skipButton.Active = false
+	if introThread and coroutine.status(introThread) ~= "dead" then
+		pcall(task.cancel, introThread)
+	end
+
+	stopActiveSounds()
+	setIntroCoreGuiHidden(false)
+
+	if screenGui and screenGui.Parent then
+		screenGui:Destroy()
+	end
+end
+
+skipButton.MouseEnter:Connect(function()
+	if introFinished or skipButton.TextTransparency > 0.5 then return end
+	TweenService:Create(skipButton, TweenInfo.new(0.15), {
+		BackgroundColor3 = accentColor,
+		TextColor3 = Color3.fromRGB(0, 0, 0),
+		BackgroundTransparency = 0
+	}):Play()
+	TweenService:Create(skipStroke, TweenInfo.new(0.15), { Transparency = 0 }):Play()
+end)
+
+skipButton.MouseLeave:Connect(function()
+	if introFinished or skipButton.TextTransparency > 0.5 then return end
+	TweenService:Create(skipButton, TweenInfo.new(0.15), {
+		BackgroundColor3 = Color3.fromRGB(20, 24, 32),
+		TextColor3 = Color3.fromRGB(235, 242, 248),
+		BackgroundTransparency = 0.15
+	}):Play()
+	TweenService:Create(skipStroke, TweenInfo.new(0.15), { Transparency = 0.35 }):Play()
+end)
+
+skipButton.MouseButton1Click:Connect(function()
+	cleanupIntro()
+end)
+
 -- Sound Helper Function with custom volume support
 local function playSound(soundId, customVolume)
+	if introFinished then return end
+
 	local sound = Instance.new("Sound")
 	sound.SoundId = "rbxassetid://" .. tostring(soundId)
 	sound.Volume = customVolume or 2
 	sound.Parent = SoundService
+	table.insert(activeSounds, sound)
+
 	sound:Play()
 	task.spawn(function()
 		sound.Ended:Wait()
-		sound:Destroy()
+		local idx = table.find(activeSounds, sound)
+		if idx then
+			table.remove(activeSounds, idx)
+		end
+		if sound and sound.Parent then
+			sound:Destroy()
+		end
 	end)
 end
 
 -- TIMELINE & SEQUENTIAL ANIMATIONS --
-task.spawn(function()
+introThread = task.spawn(function()
 	-- Play start sound (Volume 2) and smoothly fade background to solid black
 	playSound(4580947608, 2)
 	local bgFadeIn = TweenService:Create(fadeFrame, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundTransparency = 0})
@@ -352,9 +453,11 @@ task.spawn(function()
 
 	task.wait(0.3)
 
-	-- STEP 3: Show Loading Bar third and animate it
+	-- STEP 3: Show Loading Bar & Skip Button third and animate them
 	TweenService:Create(loadBg, TweenInfo.new(0.3), {BackgroundTransparency = 0}):Play()
 	TweenService:Create(percentLabel, TweenInfo.new(0.3), {TextTransparency = 0}):Play()
+	TweenService:Create(skipButton, TweenInfo.new(0.3), {BackgroundTransparency = 0.15, TextTransparency = 0}):Play()
+	TweenService:Create(skipStroke, TweenInfo.new(0.3), {Transparency = 0.35}):Play()
 	task.wait(0.2)
 
 	-- Fake Loading Bar Animation (~1.8 seconds)
@@ -402,11 +505,12 @@ task.spawn(function()
 	TweenService:Create(hubBox, fadeOutInfo, {BackgroundTransparency = 1}):Play()
 	TweenService:Create(hubText, fadeOutInfo, {TextTransparency = 1}):Play()
 	TweenService:Create(snowflakeLabel, fadeOutInfo, {TextTransparency = 1}):Play()
+	TweenService:Create(skipButton, fadeOutInfo, {BackgroundTransparency = 1, TextTransparency = 1}):Play()
+	TweenService:Create(skipStroke, fadeOutInfo, {Transparency = 1}):Play()
 	local finalOut = TweenService:Create(arabicLabel, fadeOutInfo, {TextTransparency = 1})
 	finalOut:Play()
 	finalOut.Completed:Wait()
 
 	-- Restore CoreGui and clean up UI instance entirely
-	setIntroCoreGuiHidden(false)
-	screenGui:Destroy()
+	cleanupIntro()
 end)
