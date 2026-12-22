@@ -19,9 +19,9 @@ if getgenv then
 end
 
 local ACCENT = Color3.fromRGB(98, 164, 206)
-local RED_FILL = Color3.fromRGB(255, 45, 45)
-local RED_OUT = Color3.fromRGB(255, 85, 85)
-local GREEN_PATH = Color3.fromRGB(0, 255, 110)
+local RED_FILL = Color3.fromRGB(255, 0, 0)
+local RED_OUT = Color3.fromRGB(255, 0, 0)
+local GREEN_PATH = Color3.fromRGB(0, 255, 0)
 
 local Maid = {}
 Maid.__index = Maid
@@ -71,7 +71,7 @@ end
 
 local noclipEnabled, noclipSteppedConn = false, nil
 local autoShootMurdEnabled, autoKillAllEnabled, autoResetMurdEnabled, autoResetSheriffEnabled, autoGrabGunEnabled = false, false, false, false, false
-local avoidMurdererEnabled, highlightCoinsEnabled, showPathEnabled = false, false, false
+local avoidMurdererEnabled, highlightCoinsEnabled, showPathEnabled, afkFarmModeEnabled = false, false, false, false
 local isBagFull, hasTeleportedToSafeZone, isShootingActive = false, false, false
 local currentPingVal, currentFps, frameCount, lastFpsUpdate = 0, 60, 0, tick()
 local afkFarmRunThisLife, afkFarmThread, afkConnection = false, nil, nil
@@ -85,9 +85,11 @@ local CONFIG = {
 	HeightOffset = 1.5, MinHeight = -6, MaxHeight = 6, HeightStep = 0.1,
 	SwitchDistance = 3, SnapDistance = 500, VisitedCooldown = 1.0,
 	LayOnBack = true, TouchRadius = 1000, ContainerName = "CoinContainer", TargetChildName = "CoinVisual",
+	RiseSpeedThreshold = 2.0, RiseTotalThreshold = 0.45,
 }
 
 local recentlyVisited, enteredCoins, collectedCoins, coinHighlights = {}, {}, {}, {}
+local coinRiseTracker = {}
 local highlightConn, lastHighlightSync = nil, 0
 local sessionCoins, roundCoins = 0, 0
 local stateGuardConn, coinVisualHeartbeatConn, coinVisualSteppedConn = nil, nil, nil
@@ -624,15 +626,50 @@ local function killAll()
 	end
 end
 
+local function isInWorkspace(inst)
+	return inst ~= nil and inst.Parent ~= nil and inst:IsDescendantOf(Workspace)
+end
+
 local function isIgnored(inst) return inst ~= nil and collectedCoins[inst] == true end
 local function clearCoinHighlights() for i, h in pairs(coinHighlights) do if h and h.Parent then h:Destroy() end coinHighlights[i] = nil end end
 
 local function permanentlyIgnoreCoin(inst)
 	if not inst then return end
-	collectedCoins[inst], enteredCoins[inst], recentlyVisited[inst] = true, true, nil
+	collectedCoins[inst], enteredCoins[inst], recentlyVisited[inst], coinRiseTracker[inst] = true, true, nil, nil
 	local h = coinHighlights[inst]
 	if h then if h.Parent then h:Destroy() end coinHighlights[inst] = nil end
 	if targetHighlight.Adornee == inst then clearPathVisuals() end
+end
+
+local function isCoinTravelingUp(inst, part)
+	if not isInWorkspace(inst) or not isInWorkspace(part) then return false end
+	local now = os.clock()
+	local y = part.Position.Y
+	local tr = coinRiseTracker[inst]
+	if not tr then
+		coinRiseTracker[inst] = { lastY = y, baseY = y, lastT = now, rising = false }
+		return false
+	end
+	local dt = math.max(now - tr.lastT, 1e-4)
+	local dy = y - tr.lastY
+	local riseRate = dy / dt
+	if dy > 0.02 then
+		if not tr.rising then
+			tr.rising = true
+			tr.baseY = tr.lastY
+		end
+		local totalRise = y - tr.baseY
+		if riseRate >= CONFIG.RiseSpeedThreshold or totalRise >= CONFIG.RiseTotalThreshold then
+			return true
+		end
+	elseif dy < -0.05 then
+		tr.rising = false
+		tr.baseY = y
+	elseif not tr.rising then
+		tr.baseY = y
+	end
+	tr.lastY, tr.lastT = y, now
+	return false
 end
 
 local function getCoinContainers()
@@ -645,7 +682,7 @@ local function getCoinContainers()
 end
 
 local function resolvePart(inst)
-	if not inst or not inst.Parent then return nil end
+	if not isInWorkspace(inst) then return nil end
 	if inst:IsA("BasePart") then return inst end
 	if inst:IsA("Model") then return inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart", true) end
 	return inst:FindFirstChildWhichIsA("BasePart", true)
@@ -663,11 +700,19 @@ end
 local function collectCoins(ignoreCd)
 	local out = {}
 	for _, c in ipairs(getCoinContainers()) do
-		for _, ch in ipairs(c:GetChildren()) do
-			local v = ch:FindFirstChild(CONFIG.TargetChildName)
-			if v and not isIgnored(v) and (ignoreCd or not recentlyVisited[v] or os.clock() >= recentlyVisited[v]) then
-				local p = resolvePart(v)
-				if p and p.Transparency <= 0.1 then table.insert(out, { instance = v, part = p }) end
+		if isInWorkspace(c) then
+			for _, ch in ipairs(c:GetChildren()) do
+				local v = ch:FindFirstChild(CONFIG.TargetChildName)
+				if v and isInWorkspace(v) and not isIgnored(v) and (ignoreCd or not recentlyVisited[v] or os.clock() >= recentlyVisited[v]) then
+					local p = resolvePart(v)
+					if p and isInWorkspace(p) then
+						if isCoinTravelingUp(v, p) then
+							permanentlyIgnoreCoin(v)
+						else
+							table.insert(out, { instance = v, part = p })
+						end
+					end
+				end
 			end
 		end
 	end
@@ -680,7 +725,7 @@ local function syncCoinHighlights()
 	local valid = {}
 	for _, e in ipairs(collectCoins(true)) do
 		local inst, part = e.instance, e.part
-		if inst and inst.Parent and part and part.Parent and not isIgnored(inst) then
+		if isInWorkspace(inst) and isInWorkspace(part) and not isIgnored(inst) then
 			valid[inst] = true
 			local isActiveTarget = (showPathEnabled and CONFIG.Enabled and not isBagFull and inst == activeTargetInst)
 			local avoid = isCoinNearMurderer(part.Position, mPos)
@@ -697,7 +742,12 @@ local function syncCoinHighlights()
 			hl.FillTransparency, hl.OutlineTransparency = isActiveTarget and 0.2 or (avoid and 0.35 or 0.45), 0
 		end
 	end
-	for i, h in pairs(coinHighlights) do if not valid[i] or not i.Parent or isIgnored(i) then if h and h.Parent then h:Destroy() end coinHighlights[i] = nil end end
+	for i, h in pairs(coinHighlights) do
+		if not valid[i] or not isInWorkspace(i) or isIgnored(i) then
+			if h and h.Parent then h:Destroy() end
+			coinHighlights[i] = nil
+		end
+	end
 end
 
 local function setHighlightCoinsEnabled(en)
@@ -716,9 +766,11 @@ local function collectNearbyCoins()
 	if not root then return end
 	local rp = root.Position
 	for _, c in ipairs(getCoinContainers()) do
-		for _, d in ipairs(c:GetDescendants()) do
-			if not isIgnored(d) and d:IsA("BasePart") and (d.Name == CONFIG.TargetChildName or d:FindFirstChild("TouchInterest")) and (rp - d.Position).Magnitude <= auraData.radius then
-				touch(root, d)
+		if isInWorkspace(c) then
+			for _, d in ipairs(c:GetDescendants()) do
+				if not isIgnored(d) and isInWorkspace(d) and d:IsA("BasePart") and (d.Name == CONFIG.TargetChildName or d:FindFirstChild("TouchInterest")) and (rp - d.Position).Magnitude <= auraData.radius then
+					touch(root, d)
+				end
 			end
 		end
 	end
@@ -782,7 +834,7 @@ local function findClosest(rp, targets, mPos)
 	local best, bestD = nil, math.huge
 	for _, e in ipairs(targets) do
 		local inst, part = e.instance, e.part
-		if inst and inst.Parent and not isIgnored(inst) and part and part.Parent and part.Transparency <= 0.1 and not isCooldown(inst) then
+		if isInWorkspace(inst) and not isIgnored(inst) and isInWorkspace(part) and not isCooldown(inst) then
 			if isCoinNearMurderer(part.Position, mPos) then recentlyVisited[inst] = os.clock() + 0.75
 			else local d = (rp - part.Position).Magnitude if d < bestD then bestD, best = d, e end end
 		end
@@ -823,7 +875,13 @@ local function startCoinVisualFarm()
 		local activePart
 		if activeTargetInst then
 			local res = resolvePart(activeTargetInst)
-			if isIgnored(activeTargetInst) or isCooldown(activeTargetInst) or not res or not res.Parent or res.Transparency > 0.1 then
+			if not isInWorkspace(activeTargetInst) or not isInWorkspace(res) then
+				permanentlyIgnoreCoin(activeTargetInst)
+				resetStraightPath()
+			elseif isCoinTravelingUp(activeTargetInst, res) then
+				permanentlyIgnoreCoin(activeTargetInst)
+				resetStraightPath()
+			elseif isIgnored(activeTargetInst) or isCooldown(activeTargetInst) then
 				if not isIgnored(activeTargetInst) then recentlyVisited[activeTargetInst] = os.clock() + CONFIG.VisitedCooldown end
 				resetStraightPath()
 			elseif isCoinNearMurderer(res.Position, mPos) then
@@ -856,7 +914,7 @@ local function startCoinVisualFarm()
 		root.AssemblyAngularVelocity = Vector3.zero
 		setCharacterNoclip(true)
 		collectNearbyCoins()
-		for _, e in ipairs(targets) do if e.part and e.part.Parent and not isIgnored(e.instance) and reachedCoin(rp, e.part.Position) then countCoin(e.instance) end end
+		for _, e in ipairs(targets) do if isInWorkspace(e.part) and not isIgnored(e.instance) and reachedCoin(rp, e.part.Position) then countCoin(e.instance) end end
 
 		local rot = CONFIG.LayOnBack and CFrame.Angles(math.rad(90), 0, math.rad(90)) or CFrame.Angles(0, 0, 0)
 		local cp = activePart.Position
@@ -920,7 +978,7 @@ local function findGunDropPart() local g = Workspace:FindFirstChild("GunDrop", t
 RootMaid:GiveTask(LocalPlayer.CharacterAdded:Connect(function(char)
 	isBagFull, hasTeleportedToSafeZone, isShootingActive = false, false, false
 	protectedTargetUserId, hasKilledProtectedAfterMax = nil, false
-	table.clear(ignoredSheriffs) table.clear(enteredCoins) table.clear(collectedCoins)
+	table.clear(ignoredSheriffs) table.clear(enteredCoins) table.clear(collectedCoins) table.clear(coinRiseTracker)
 	resetMotionTracker() resetStraightPath() clearCoinHighlights()
 	roleCache.data, roleCache.timestamp, roundCoins = nil, 0, 0
 	pcall(function() local h = char:WaitForChild("Humanoid", 5) if h and Camera then Camera.CameraSubject = h end end)
@@ -940,7 +998,7 @@ task.spawn(function()
 	if tp then
 		RootMaid:GiveTask(tp.OnClientEvent:Connect(function(sp)
 			protectedTargetUserId, hasKilledProtectedAfterMax = nil, false
-			table.clear(ignoredSheriffs) table.clear(collectedCoins) table.clear(enteredCoins)
+			table.clear(ignoredSheriffs) table.clear(collectedCoins) table.clear(enteredCoins) table.clear(coinRiseTracker)
 			clearCoinHighlights() resetStraightPath()
 			if afkFarmModeEnabled and sp and sp:IsA("BasePart") then task.wait(0.5) createAndTeleportToAfkPlatform() end
 		end))
@@ -1199,6 +1257,7 @@ togglePill.MouseButton1Click:Connect(function() mainFrame.Visible = not mainFram
 local function fullCleanup()
 	activeSliderId, autoShootMurdEnabled, autoKillAllEnabled, autoResetMurdEnabled, autoResetSheriffEnabled, autoGrabGunEnabled = nil, false, false, false, false, false
 	afkFarmModeEnabled, avoidMurdererEnabled, showPathEnabled, isBagFull, hasTeleportedToSafeZone, isShootingActive = false, false, false, false, false, false
+	table.clear(coinRiseTracker)
 	setHighlightCoinsEnabled(false) clearPathVisuals()
 	stopAutoResetMurdererLoop() stopSheriffFling()
 	if afkFarmThread then task.cancel(afkFarmThread) afkFarmThread = nil end
