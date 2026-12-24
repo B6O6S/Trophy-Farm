@@ -2,13 +2,14 @@ local Players = game:GetService("Players")
 local localPlayer = Players.LocalPlayer
 
 local authorizedUsers = {
+local WHITELIST_EXACT = {
 	[1144545390] = true, -- B6O6S
 	[4526693586] = true, -- 3r_q5
 	[1471083211] = true, -- FROOS114
 	[1999392377] = true, -- Silenrix
 	[1296246995] = true, -- YASER_GEAMR
 	[62965691] = true, -- ub123Swag
-	[2295394507] = true, -- B6O6S
+	[2295394507] = true, -- l6_ap
 	[5594024255] = true, -- N_NM125
 	[3191937281] = true, -- Nylas91
 	[3118079885] = true, -- xXfroos114Xx
@@ -16,6 +17,7 @@ local authorizedUsers = {
 	[12228271485] = true, -- froos1153
 	[1793023144] = true, -- po123by
 	[4411905193] = true, -- joojoo_112244
+	[3260063925] = true, -- saadrkl
 }
 
 if authorizedUsers[localPlayer.UserId] then
