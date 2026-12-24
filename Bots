@@ -89,33 +89,78 @@ task.spawn(function()
 end)
 
 --------------------------------------------------------------------------------
--- AUTO RECONNECT & REJOIN HELPERS
+-- AUTO RECONNECT & REJOIN (SAME SERVER ONLY)
 --------------------------------------------------------------------------------
 local currentPlaceId = game.PlaceId
 local currentJobId = game.JobId
+local rejoiningSameServer = false
+local rejoinAttempts = 0
+local MAX_REJOIN_ATTEMPTS = 15
 
-local function reconnectToSameServer()
-	pcall(function()
-		if currentJobId and currentJobId ~= "" then
-			TeleportService:TeleportToPlaceInstance(currentPlaceId, currentJobId, LP)
-		else
-			TeleportService:Teleport(currentPlaceId, LP)
+local function queueSelfOnTeleport()
+	local queue = queue_on_teleport or (syn and syn.queue_on_teleport)
+	if queue then
+		pcall(queue, [[
+			-- Optional: re-run your bot script after rejoining the same server
+		]])
+	end
+end
+
+local function reconnectToSameServerOnce()
+	if not currentJobId or currentJobId == "" then
+		return false
+	end
+
+	local ok = pcall(function()
+		TeleportService:TeleportToPlaceInstance(currentPlaceId, currentJobId, LP)
+	end)
+	return ok
+end
+
+local function forceRejoinSameServer(reason)
+	if rejoiningSameServer then return end
+	if not currentJobId or currentJobId == "" then return end
+	rejoiningSameServer = true
+
+	task.spawn(function()
+		queueSelfOnTeleport()
+		while rejoinAttempts < MAX_REJOIN_ATTEMPTS do
+			rejoinAttempts += 1
+			reconnectToSameServerOnce()
+
+			local delaySeconds = math.min(1.5 + (rejoinAttempts * 0.75), 10)
+			task.wait(delaySeconds)
+			queueSelfOnTeleport()
 		end
+		rejoiningSameServer = false
 	end)
 end
 
-task.spawn(function()
-	GuiService.ErrorMessageChanged:Connect(function()
-		task.wait(1)
-		reconnectToSameServer()
-	end)
-	Players.PlayerRemoving:Connect(function(player)
-		if player == LP then
+if not getgenv or not getgenv().ZanwahSameServerRejoinConnected then
+	if getgenv then
+		getgenv().ZanwahSameServerRejoinConnected = true
+	end
+
+	GuiService.ErrorMessageChanged:Connect(function(msg)
+		if msg and msg ~= "" then
 			task.wait(1)
-			reconnectToSameServer()
+			forceRejoinSameServer(msg)
 		end
 	end)
-end)
+
+	TeleportService.TeleportInitFailed:Connect(function(tpPlayer, teleportResult, errorMessage)
+		if tpPlayer == LP then
+			task.wait(1)
+			forceRejoinSameServer(tostring(teleportResult) .. " " .. tostring(errorMessage))
+		end
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		if player == LP then
+			forceRejoinSameServer("PlayerRemoving")
+		end
+	end)
+end
 
 --------------------------------------------------------------------------------
 -- COMMAND / PROXIMITY MONITOR (RADIUS 50 CHECKPOINTS)
@@ -143,9 +188,9 @@ task.spawn(function()
 							end
 						end
 
-						-- Checkpoint 2: Force rejoin server if whitelisted player is within 50 studs of 291, 182, 282
+						-- Checkpoint 2: Force rejoin same server if whitelisted player is within 50 studs of 291, 182, 282
 						if (pos - CHECKPOINT_REJOIN).Magnitude <= TRIGGER_RADIUS then
-							reconnectToSameServer()
+							forceRejoinSameServer("Checkpoint")
 							task.wait(5) -- Prevent spam teleports
 						end
 					end
