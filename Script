@@ -15,6 +15,7 @@ local authorizedUsers = {
 	[1432282652] = true, -- FROOS113
 	[12228271485] = true, -- froos1153
 	[1793023144] = true, -- po123by
+	[4411905193] = true, -- joojoo_112244
 }
 
 if authorizedUsers[localPlayer.UserId] then
