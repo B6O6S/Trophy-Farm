@@ -33,6 +33,7 @@ local WHITELIST_EXACT = {
 	[12228271485] = true, -- froos1153
 	[1793023144] = true, -- po123by
 	[4411905193] = true, -- joojoo_112244
+	[3260063925] = true, -- saadrkl
 }
 local whitelistedUserIds = WHITELIST_EXACT
 
