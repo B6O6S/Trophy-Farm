@@ -1,8 +1,7 @@
 local Players = game:GetService("Players")
-local localPlayer = Players.LocalPlayer
+local localPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
 local authorizedUsers = {
-local WHITELIST_EXACT = {
 	[1144545390] = true, -- B6O6S
 	[4526693586] = true, -- 3r_q5
 	[1471083211] = true, -- FROOS114
@@ -20,13 +19,32 @@ local WHITELIST_EXACT = {
 	[3260063925] = true, -- saadrkl
 }
 
+local function runUrl(url)
+	local ok, source = pcall(function()
+		return game:HttpGet(url)
+	end)
+	if not ok or type(source) ~= "string" then
+		warn("HttpGet failed for:", url, source)
+		return
+	end
+
+	local fn, loadErr = loadstring(source)
+	if not fn then
+		warn("loadstring failed for:", url, loadErr)
+		return
+	end
+
+	local ran, runErr = pcall(fn)
+	if not ran then
+		warn("Execution failed for:", url, runErr)
+	end
+end
+
 if authorizedUsers[localPlayer.UserId] then
-	-- Authorized users get the main script executed once
-	loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Main"))()
-    loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Anti%20Void"))()
+	runUrl("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Main")
+	runUrl("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Anti%20Void")
 else
-	-- Bots get both scripts executed once
-	loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Bots"))()
-	loadstring(game:HttpGet("https://pastebin.com/raw/jsUQ65Ar"))()
-	loadstring(game:HttpGet("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Anti%20Void"))()
+	runUrl("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Bots")
+	runUrl("https://pastebin.com/raw/jsUQ65Ar")
+	runUrl("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Anti%20Void")
 end
