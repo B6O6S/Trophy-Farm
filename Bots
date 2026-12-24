@@ -1,8 +1,12 @@
 -- Force Refresh / Execution Guard
 if not _G.ForceScriptRefresh then
-	if getgenv().BotScriptExecuted or _G.BotScriptLoaded then return end
+	if (getgenv and getgenv().BotScriptExecuted) or _G.BotScriptLoaded then
+		return
+	end
 end
-getgenv().BotScriptExecuted = true
+if getgenv then
+	getgenv().BotScriptExecuted = true
+end
 _G.BotScriptLoaded = true
 _G.ForceScriptRefresh = nil
 
@@ -14,7 +18,7 @@ local Workspace = game:GetService("Workspace")
 local TeleportService = game:GetService("TeleportService")
 local GuiService = game:GetService("GuiService")
 
-local LP = Players.LocalPlayer
+local LP = Players.LocalPlayer or Players.PlayerAdded:Wait()
 if not LP then return end
 
 -- Whitelist Configuration (UserIds)
@@ -45,13 +49,11 @@ local WHITELIST_PREFIXES = {
 	"silenrix"
 }
 
--- Check if player is strictly in WHITELIST_EXACT (by UserId)
 local function isExactWhitelisted(player)
 	if not player or not player.UserId then return false end
 	return WHITELIST_EXACT[player.UserId] == true
 end
 
--- Check if player matches exact or prefix
 local function isWhitelisted(player)
 	if not player then return false end
 	if isExactWhitelisted(player) then
@@ -81,10 +83,10 @@ local GITHUB_RAW_URL = "https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs
 
 task.spawn(function()
 	if GITHUB_RAW_URL and GITHUB_RAW_URL ~= "" and not _G.RunningLatestVersion then
-		local success, result = pcall(function()
-			return game:HttpGet(GITHUB_RAW_URL .. "?t=" .. tick())
+		local ok, result = pcall(function()
+			return game:HttpGet(GITHUB_RAW_URL .. "?t=" .. tostring(os.clock()))
 		end)
-		if success and result and #result > 0 then
+		if ok and type(result) == "string" and #result > 0 then
 			_G.RunningLatestVersion = true
 		end
 	end
@@ -98,12 +100,15 @@ local currentJobId = game.JobId
 local rejoiningSameServer = false
 local rejoinAttempts = 0
 local MAX_REJOIN_ATTEMPTS = 15
+local isTeleportingOut = false
 
 local function queueSelfOnTeleport()
 	local queue = queue_on_teleport or (syn and syn.queue_on_teleport)
 	if queue then
 		pcall(queue, [[
-			-- Optional: re-run your bot script after rejoining the same server
+			if getgenv then getgenv().BotScriptExecuted = false end
+			_G.BotScriptLoaded = false
+			_G.ForceScriptRefresh = true
 		]])
 	end
 end
@@ -112,17 +117,21 @@ local function reconnectToSameServerOnce()
 	if not currentJobId or currentJobId == "" then
 		return false
 	end
-
+	isTeleportingOut = true
 	local ok = pcall(function()
 		TeleportService:TeleportToPlaceInstance(currentPlaceId, currentJobId, LP)
 	end)
+	if not ok then
+		isTeleportingOut = false
+	end
 	return ok
 end
 
 local function forceRejoinSameServer(reason)
-	if rejoiningSameServer then return end
+	if rejoiningSameServer or isTeleportingOut then return end
 	if not currentJobId or currentJobId == "" then return end
 	rejoiningSameServer = true
+	rejoinAttempts = 0
 
 	task.spawn(function()
 		queueSelfOnTeleport()
@@ -135,6 +144,7 @@ local function forceRejoinSameServer(reason)
 			queueSelfOnTeleport()
 		end
 		rejoiningSameServer = false
+		isTeleportingOut = false
 	end)
 end
 
@@ -152,14 +162,9 @@ if not getgenv or not getgenv().ZanwahSameServerRejoinConnected then
 
 	TeleportService.TeleportInitFailed:Connect(function(tpPlayer, teleportResult, errorMessage)
 		if tpPlayer == LP then
+			isTeleportingOut = false
 			task.wait(1)
 			forceRejoinSameServer(tostring(teleportResult) .. " " .. tostring(errorMessage))
-		end
-	end)
-
-	Players.PlayerRemoving:Connect(function(player)
-		if player == LP then
-			forceRejoinSameServer("PlayerRemoving")
 		end
 	end)
 end
@@ -174,26 +179,23 @@ local TRIGGER_RADIUS = 50
 task.spawn(function()
 	while task.wait(0.5) do
 		if tick() - scriptLoadTime > INITIAL_LOAD_DELAY then
-			for userId, _ in pairs(WHITELIST_EXACT) do
+			for userId in pairs(WHITELIST_EXACT) do
 				local p = Players:GetPlayerByUserId(userId)
 				if p and p ~= LP and p.Character then
 					local root = p.Character:FindFirstChild("HumanoidRootPart")
 					if root then
 						local pos = root.Position
 
-						-- Checkpoint 1: Reset bot if whitelisted player is within 50 studs of 391, 313, 383
 						if (pos - CHECKPOINT_RESET).Magnitude <= TRIGGER_RADIUS then
-							local myChar = LP.Character
-							local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+							local myHum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
 							if myHum and myHum.Health > 0 then
 								myHum.Health = 0
 							end
 						end
 
-						-- Checkpoint 2: Force rejoin same server if whitelisted player is within 50 studs of 291, 182, 282
 						if (pos - CHECKPOINT_REJOIN).Magnitude <= TRIGGER_RADIUS then
 							forceRejoinSameServer("Checkpoint")
-							task.wait(5) -- Prevent spam teleports
+							task.wait(5)
 						end
 					end
 				end
@@ -213,11 +215,6 @@ local function applyMaxFps()
 		userSettings.SavedQualityLevel = Enum.SavedQualitySetting.QualityLevel1
 	end)
 
-	if typeof(setfflag) == "function" then
-		pcall(setfflag, "TaskSchedulerTargetFps", tostring(MAX_FPS_CAP))
-		pcall(setfflag, "DFIntTaskSchedulerTargetFps", tostring(MAX_FPS_CAP))
-	end
-
 	if typeof(setfpscap) == "function" then
 		local ok = pcall(setfpscap, MAX_FPS_CAP)
 		if not ok then
@@ -233,13 +230,9 @@ applyMaxFps()
 --------------------------------------------------------------------------------
 local lastRoundIdentifier = nil
 local isResettingFromGun = false
-
-local targetLastPositions = {}
-local targetStillTimers = {}
-local isResettingFromTargetStill = false
-
+local attackedTargets = {}
 local isMurdererLoopRunning = false
-local attackedTargets = {} -- Tracks targets hit this round (cleared on respawn/new round)
+local isResettingPlayer = false
 
 local customResetDuration = 0.35
 local resetStartStuds = 3.5
@@ -256,24 +249,14 @@ local function applyCleanSky()
 	Lighting.ColorShift_Top = Color3.fromRGB(255, 255, 255)
 	Lighting.ColorShift_Bottom = Color3.fromRGB(255, 255, 255)
 
-	local existingSky = Lighting:FindFirstChildOfClass("Sky")
-	if existingSky then
-		existingSky.SkyboxBk = "rbxassetid://99742693890881"
-		existingSky.SkyboxDn = "rbxassetid://99742693890881"
-		existingSky.SkyboxFt = "rbxassetid://99742693890881"
-		existingSky.SkyboxLf = "rbxassetid://99742693890881"
-		existingSky.SkyboxRt = "rbxassetid://99742693890881"
-		existingSky.SkyboxUp = "rbxassetid://99742693890881"
-	else
-		local sky = Instance.new("Sky")
-		sky.SkyboxBk = "rbxassetid://99742693890881"
-		sky.SkyboxDn = "rbxassetid://99742693890881"
-		sky.SkyboxFt = "rbxassetid://99742693890881"
-		sky.SkyboxLf = "rbxassetid://99742693890881"
-		sky.SkyboxRt = "rbxassetid://99742693890881"
-		sky.SkyboxUp = "rbxassetid://99742693890881"
-		sky.Parent = Lighting
-	end
+	local sky = Lighting:FindFirstChildOfClass("Sky") or Instance.new("Sky")
+	sky.SkyboxBk = "rbxassetid://99742693890881"
+	sky.SkyboxDn = "rbxassetid://99742693890881"
+	sky.SkyboxFt = "rbxassetid://99742693890881"
+	sky.SkyboxLf = "rbxassetid://99742693890881"
+	sky.SkyboxRt = "rbxassetid://99742693890881"
+	sky.SkyboxUp = "rbxassetid://99742693890881"
+	sky.Parent = Lighting
 end
 pcall(applyCleanSky)
 
@@ -299,11 +282,7 @@ end)
 --------------------------------------------------------------------------------
 local function ShouldDestroyMapItem(obj)
 	if not obj or not obj.Parent then return false end
-
-	if obj:IsA("Tool") or obj:FindFirstAncestorOfClass("Tool") then
-		return false
-	end
-
+	if obj:IsA("Tool") or obj:FindFirstAncestorOfClass("Tool") then return false end
 	if obj:FindFirstAncestorOfClass("Model") and Players:GetPlayerFromCharacter(obj:FindFirstAncestorOfClass("Model")) then
 		return false
 	end
@@ -316,10 +295,10 @@ end
 
 local function CleanMap()
 	pcall(function()
-		local displays = Workspace:FindFirstChild("WeaponDisplays")
-		if displays then displays:Destroy() end
-		local weaponsDisplay = Workspace:FindFirstChild("WeaponsDisplay")
-		if weaponsDisplay then weaponsDisplay:Destroy() end
+		for _, name in ipairs({ "WeaponDisplays", "WeaponsDisplay" }) do
+			local d = Workspace:FindFirstChild(name)
+			if d then d:Destroy() end
+		end
 	end)
 	for _, obj in ipairs(Workspace:GetChildren()) do
 		if ShouldDestroyMapItem(obj) then
@@ -336,19 +315,14 @@ Workspace.DescendantAdded:Connect(function(obj)
 	end)
 end)
 
-LP.CharacterAdded:Connect(function(char)
+LP.CharacterAdded:Connect(function()
 	scriptLoadTime = tick()
 	isResettingFromGun = false
-	isResettingFromTargetStill = false
 	isMurdererLoopRunning = false
+	isResettingPlayer = false
 	attackedTargets = {}
-	targetLastPositions = {}
-	targetStillTimers = {}
 	applyMaxFps()
-	task.spawn(function()
-		task.wait(0.2)
-		CleanMap()
-	end)
+	task.delay(0.2, CleanMap)
 end)
 
 --------------------------------------------------------------------------------
@@ -361,10 +335,11 @@ pcall(function()
 	end
 end)
 
+local playerGui = LP:WaitForChild("PlayerGui")
 local screenGuiName = Instance.new("ScreenGui")
 screenGuiName.Name = "DisplayNameGui"
 screenGuiName.ResetOnSpawn = false
-screenGuiName.Parent = LP:WaitForChild("PlayerGui")
+screenGuiName.Parent = playerGui
 
 local textLabel = Instance.new("TextLabel")
 textLabel.Name = "NameLabel"
@@ -386,58 +361,48 @@ end)
 -- WEAPON & ROLE CHECKERS
 --------------------------------------------------------------------------------
 local function getPlayerData()
-	local getPlayerDataRemote = ReplicatedStorage:FindFirstChild("GetPlayerData", true)
-	if not getPlayerDataRemote then return nil, nil, "" end
+	local remote = ReplicatedStorage:FindFirstChild("GetPlayerData", true)
+	if not remote or not remote:IsA("RemoteFunction") then return nil, nil, "" end
 
-	local success, result = pcall(function()
-		return getPlayerDataRemote:InvokeServer()
+	local ok, result = pcall(function()
+		return remote:InvokeServer()
 	end)
-	if not success or not result then return nil, nil, "" end
+	if not ok or type(result) ~= "table" then return nil, nil, "" end
 
-	local myRole = nil
-	local murdererPlayerName = nil
-	local roundIdentifier = ""
+	local myRole, murdererPlayerName = nil, nil
+	local parts = {}
 
 	for playerName, data in pairs(result) do
-		roundIdentifier = roundIdentifier .. playerName .. (data.Role or "")
+		local role = type(data) == "table" and data.Role or ""
+		table.insert(parts, playerName .. tostring(role))
 		if playerName == LP.Name then
-			myRole = data.Role
+			myRole = role
 		end
-		if data.Role == "Murderer" then
+		if role == "Murderer" then
 			murdererPlayerName = playerName
 		end
 	end
 
-	return myRole, murdererPlayerName, roundIdentifier
+	table.sort(parts)
+	return myRole, murdererPlayerName, table.concat(parts, "|")
 end
 
 local function getKnife()
-	local char = LP.Character
-	if char then
-		local knife = char:FindFirstChild("Knife") or char:FindFirstChild("TheKnife")
-		if knife and knife:IsA("Tool") then
-			return knife
-		end
-		for _, tool in ipairs(char:GetChildren()) do
-			if tool:IsA("Tool") and (tool.Name:lower():find("knife") or tool.Name:lower() == "theknife") then
-				return tool
+	local containers = { LP.Character, LP:FindFirstChildOfClass("Backpack") }
+	for _, container in ipairs(containers) do
+		if container then
+			local direct = container:FindFirstChild("Knife") or container:FindFirstChild("TheKnife")
+			if direct and direct:IsA("Tool") then return direct end
+			for _, tool in ipairs(container:GetChildren()) do
+				if tool:IsA("Tool") then
+					local lower = tool.Name:lower()
+					if lower:find("knife") or lower == "theknife" then
+						return tool
+					end
+				end
 			end
 		end
 	end
-
-	local bp = LP:FindFirstChildOfClass("Backpack")
-	if bp then
-		local knife = bp:FindFirstChild("Knife") or bp:FindFirstChild("TheKnife")
-		if knife and knife:IsA("Tool") then
-			return knife
-		end
-		for _, tool in ipairs(bp:GetChildren()) do
-			if tool:IsA("Tool") and (tool.Name:lower():find("knife") or tool.Name:lower() == "theknife") then
-				return tool
-			end
-		end
-	end
-
 	return nil
 end
 
@@ -454,33 +419,19 @@ local function getTargetTorso(targetPlayer)
 	return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
 end
 
-local function killPlayerRemote(targetPlayer)
-	if not targetPlayer or targetPlayer == LP or isExactWhitelisted(targetPlayer) then
-		return false
-	end
-	local handleTouched = getHandleTouchedRemote()
-	if not handleTouched then
-		return false
-	end
-	local torso = getTargetTorso(targetPlayer)
-	if not torso then
-		return false
-	end
-	local ok = pcall(function()
-		handleTouched:FireServer(torso)
-	end)
-	return ok
-end
-
 local function hasGunTool()
 	local char = LP.Character
-	local bp = LP:FindFirstChild("Backpack")
-
-	if char and (char:FindFirstChild("Gun") or char:FindFirstChild("Revolver")) then
-		return true
+	local bp = LP:FindFirstChildOfClass("Backpack")
+	local names = { Gun = true, Revolver = true }
+	if char then
+		for _, item in ipairs(char:GetChildren()) do
+			if item:IsA("Tool") and names[item.Name] then return true end
+		end
 	end
-	if bp and (bp:FindFirstChild("Gun") or bp:FindFirstChild("Revolver")) then
-		return true
+	if bp then
+		for _, item in ipairs(bp:GetChildren()) do
+			if item:IsA("Tool") and names[item.Name] then return true end
+		end
 	end
 	return false
 end
@@ -488,12 +439,9 @@ end
 local function hasValidMurdererTargets()
 	for _, target in ipairs(Players:GetPlayers()) do
 		if target ~= LP and not isExactWhitelisted(target) then
-			local targetChar = target.Character
-			if targetChar then
-				local targetHum = targetChar:FindFirstChildOfClass("Humanoid")
-				if targetHum and targetHum.Health > 0 then
-					return true
-				end
+			local hum = target.Character and target.Character:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 then
+				return true
 			end
 		end
 	end
@@ -506,14 +454,12 @@ end
 task.spawn(function()
 	while task.wait(0.2) do
 		if tick() - scriptLoadTime > INITIAL_LOAD_DELAY then
-			for userId, _ in pairs(WHITELIST_EXACT) do
+			for userId in pairs(WHITELIST_EXACT) do
 				local p = Players:GetPlayerByUserId(userId)
 				if p and p ~= LP then
-					local char = p.Character
-					local hum = char and char:FindFirstChildOfClass("Humanoid")
+					local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 					if hum and hum.Health <= 0 then
-						local myChar = LP.Character
-						local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+						local myHum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
 						if myHum and myHum.Health > 0 then
 							myHum.Health = 0
 						end
@@ -525,7 +471,7 @@ task.spawn(function()
 end)
 
 --------------------------------------------------------------------------------
--- MURDERER AUTOMATION LOGIC (HANDLETOUCHED REMOTE, EXEMPT WHITELIST)
+-- MURDERER AUTOMATION LOGIC
 --------------------------------------------------------------------------------
 local MURDERER_TARGET_CFRAME = CFrame.new(-355.0, 113.7, 350.8)
 
@@ -549,15 +495,9 @@ local function runMurdererLogic()
 
 		while isMurdererLoopRunning do
 			local char = LP.Character
-			local backpack = LP:FindFirstChild("Backpack")
-
-			if not char then
-				task.wait(0.1)
-				continue
-			end
-
-			local humanoid = char:FindFirstChildOfClass("Humanoid")
-			local root = char:FindFirstChild("HumanoidRootPart")
+			local backpack = LP:FindFirstChildOfClass("Backpack")
+			local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+			local root = char and char:FindFirstChild("HumanoidRootPart")
 
 			if not (humanoid and root and humanoid.Health > 0) then
 				break
@@ -568,22 +508,17 @@ local function runMurdererLogic()
 
 			if knife and handleTouched and hasValidMurdererTargets() then
 				if backpack and knife.Parent == backpack then
-					pcall(function()
-						humanoid:EquipTool(knife)
-					end)
+					pcall(function() humanoid:EquipTool(knife) end)
 					task.wait(0.05)
 				end
 
 				for _, target in ipairs(Players:GetPlayers()) do
 					if target ~= LP and not isExactWhitelisted(target) then
-						local targetChar = target.Character
-						local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
-						if targetHum and targetHum.Health > 0 then
+						local hum = target.Character and target.Character:FindFirstChildOfClass("Humanoid")
+						if hum and hum.Health > 0 then
 							local torso = getTargetTorso(target)
 							if torso then
-								pcall(function()
-									handleTouched:FireServer(torso)
-								end)
+								pcall(function() handleTouched:FireServer(torso) end)
 								attackedTargets[target] = true
 								task.wait(0.05)
 							end
@@ -603,22 +538,16 @@ end
 -- RESET / FLING LOGIC
 --------------------------------------------------------------------------------
 local function touch(a, b)
+	if typeof(firetouchinterest) ~= "function" then return end
 	pcall(function()
 		firetouchinterest(a, b, 0)
 		firetouchinterest(a, b, 1)
 	end)
 end
 
-local function setRootReference(root, target)
-	pcall(function()
-		sethiddenproperty(root, "PhysicsRepRootRef", InstanceHandle.new(target))
-		sethiddenproperty(root, "PhysicsRepRootPart", target)
-	end)
-end
-
 local function clearRootReference(root)
+	if typeof(sethiddenproperty) ~= "function" then return end
 	pcall(function()
-		sethiddenproperty(root, "PhysicsRepRootRef", nil)
 		sethiddenproperty(root, "PhysicsRepRootPart", nil)
 	end)
 end
@@ -640,24 +569,21 @@ local function fullyRestoreCharacter(character, savedData)
 end
 
 local function resetPlayer(TargetPlayer)
-	if not TargetPlayer then return false end
-	if TargetPlayer == LP then return false end
+	if isResettingPlayer or not TargetPlayer or TargetPlayer == LP then return false end
 	if whitelistedUserIds[TargetPlayer.UserId] then return false end
 
 	local Character = LP.Character
-	if not Character then return false end
-	local Humanoid = Character:FindFirstChildOfClass("Humanoid")
+	local Humanoid = Character and Character:FindFirstChildOfClass("Humanoid")
 	local RootPart = Humanoid and Humanoid.RootPart
 	local TCharacter = TargetPlayer.Character
-	if not (Character and Humanoid and RootPart and TCharacter) then return false end
-	local TRootPart = TCharacter:FindFirstChild("HumanoidRootPart")
-	local THead = TCharacter:FindFirstChild("Head")
-	if not TRootPart then return false end
+	local TRootPart = TCharacter and TCharacter:FindFirstChild("HumanoidRootPart")
+	local THead = TCharacter and TCharacter:FindFirstChild("Head")
+	if not (Humanoid and RootPart and TRootPart) then return false end
 
+	isResettingPlayer = true
 	local savedData = { cframe = RootPart.CFrame }
 	Humanoid.PlatformStand = true
 
-	-- Extreme forces to induce physics/fling/desync behavior
 	local bv = Instance.new("BodyVelocity")
 	bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
 	bv.Velocity = Vector3.new(0, -50000, 0)
@@ -668,86 +594,67 @@ local function resetPlayer(TargetPlayer)
 	bg.P = 1000000
 	bg.Parent = RootPart
 
-	-- Temporarily disable fallen-parts deletion
 	local previousDestroyHeight = Workspace.FallenPartsDestroyHeight
-	Workspace.FallenPartsDestroyHeight = 0/0
+	pcall(function() Workspace.FallenPartsDestroyHeight = 0/0 end)
 
 	local startTime = tick()
-	local completed = false
-
 	local conn
 	conn = RunService.Heartbeat:Connect(function()
 		if tick() - startTime > customResetDuration or not TargetPlayer.Character or not TRootPart.Parent then
-			Workspace.FallenPartsDestroyHeight = previousDestroyHeight
+			pcall(function() Workspace.FallenPartsDestroyHeight = previousDestroyHeight end)
 			if bv.Parent then bv:Destroy() end
 			if bg.Parent then bg:Destroy() end
-			clearRootReference(RootPart)
 			fullyRestoreCharacter(Character, savedData)
 			if conn then conn:Disconnect() end
-			completed = true
+			isResettingPlayer = false
 			return
 		end
 
-		if TRootPart and TRootPart.Parent and Character and Character.Parent then
+		if TRootPart.Parent and Character.Parent then
 			local targetPos = THead and THead.Position or (TRootPart.Position + Vector3.new(0, resetStartStuds, 0))
 			RootPart.CFrame = CFrame.new(targetPos) * CFrame.Angles(math.pi / 2, 0, 0)
 			RootPart.AssemblyLinearVelocity = Vector3.new(0, -50000, 0)
 			RootPart.AssemblyAngularVelocity = Vector3.new(7500, 7500, 7500)
 
-			for i = 1, 5 do
+			for _ = 1, 5 do
 				touch(RootPart, TRootPart)
 				if THead then touch(RootPart, THead) end
 			end
-			setRootReference(RootPart, TRootPart)
 		end
 	end)
 
-	while not completed and TargetPlayer.Parent do
-		task.wait(0.01)
-	end
-
-	if not completed then
-		Workspace.FallenPartsDestroyHeight = previousDestroyHeight
-		if bv.Parent then bv:Destroy() end
-		if bg.Parent then bg:Destroy() end
-		clearRootReference(RootPart)
-		fullyRestoreCharacter(Character, savedData)
-		if conn then conn:Disconnect() end
-	end
 	return true
 end
 
 --------------------------------------------------------------------------------
--- BACKGROUND RESET LOOP
+-- BACKGROUND RESET LOOP (THROTTLED)
 --------------------------------------------------------------------------------
 task.spawn(function()
-	while task.wait(0.05) do
-		local myRole, _ = getPlayerData()
+	while task.wait(0.25) do
+		local myRole = select(1, getPlayerData())
 		if myRole ~= "Murderer" then
 			isMurdererLoopRunning = false
 			local char = LP.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
 
-			if hum and hum.Health > 0 then
+			if hum and hum.Health > 0 and not isResettingPlayer then
 				for _, p in ipairs(Players:GetPlayers()) do
 					if p ~= LP and not isWhitelisted(p) then
 						resetPlayer(p)
+						break
 					end
 				end
-			else
+			elseif char then
 				for _, p in ipairs(Players:GetPlayers()) do
 					if p ~= LP and not isWhitelisted(p) then
 						pcall(function()
-							local tChar = p.Character
-							local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
-							if tRoot and char then
-								local myRoot = char:FindFirstChild("HumanoidRootPart")
-								if myRoot then
-									myRoot.CFrame = tRoot.CFrame * CFrame.new(0, 3, 0)
-									myRoot.AssemblyLinearVelocity = Vector3.new(0, -50000, 0)
-									for i = 1, 3 do
-										touch(myRoot, tRoot)
-									end
+							local tRoot = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+							local myRoot = char:FindFirstChild("HumanoidRootPart")
+							if tRoot and myRoot then
+								myRoot.CFrame = tRoot.CFrame * CFrame.new(0, 3, 0)
+								myRoot.AssemblyLinearVelocity = Vector3.new(0, -50000, 0)
+								for _ = 1, 3 do
+									touch(myRoot, tRoot)
 								end
 							end
 						end)
@@ -759,29 +666,27 @@ task.spawn(function()
 end)
 
 --------------------------------------------------------------------------------
--- ROLE CHECKER
+-- ROLE CHECKER (THROTTLED)
 --------------------------------------------------------------------------------
-function CheckRole()
-	if tick() - scriptLoadTime <= INITIAL_LOAD_DELAY then return end
-
-	local myRole, _, roundIdentifier = getPlayerData()
-	if not myRole then return end
-
-	if roundIdentifier ~= lastRoundIdentifier then
-		lastRoundIdentifier = roundIdentifier
-		CleanMap()
-		attackedTargets = {}
-
-		if myRole == "Murderer" then
-			runMurdererLogic()
-		else
-			isMurdererLoopRunning = false
+task.spawn(function()
+	while task.wait(1) do
+		if tick() - scriptLoadTime > INITIAL_LOAD_DELAY then
+			pcall(function()
+				local myRole, _, roundIdentifier = getPlayerData()
+				if not myRole then return end
+				if roundIdentifier ~= lastRoundIdentifier then
+					lastRoundIdentifier = roundIdentifier
+					CleanMap()
+					attackedTargets = {}
+					if myRole == "Murderer" then
+						runMurdererLogic()
+					else
+						isMurdererLoopRunning = false
+					end
+				end
+			end)
 		end
 	end
-end
-
-RunService.RenderStepped:Connect(function()
-	pcall(CheckRole)
 end)
 
 --------------------------------------------------------------------------------
@@ -790,16 +695,13 @@ end)
 task.spawn(function()
 	while task.wait(0.5) do
 		if tick() - scriptLoadTime > INITIAL_LOAD_DELAY then
-			local myRole, _ = getPlayerData()
+			local myRole = select(1, getPlayerData())
 			if myRole ~= "Murderer" and hasGunTool() and not isResettingFromGun then
 				isResettingFromGun = true
 				task.wait(5)
 				if tick() - scriptLoadTime > INITIAL_LOAD_DELAY and hasGunTool() then
-					local character = LP.Character
-					if character then
-						local humanoid = character:FindFirstChild("Humanoid")
-						if humanoid then humanoid.Health = 0 end
-					end
+					local hum = LP.Character and LP.Character:FindFirstChild("Humanoid")
+					if hum then hum.Health = 0 end
 				end
 			elseif not hasGunTool() then
 				isResettingFromGun = false
