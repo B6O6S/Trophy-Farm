@@ -1,0 +1,52 @@
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local GuiService = game:GetService("GuiService")
+
+local LP = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local placeId = game.PlaceId
+local jobId = game.JobId
+
+local MAX_ATTEMPTS = 15
+local rejoining = false
+local attempts = 0
+
+local function rejoinSameServer()
+	if rejoining then return end
+	if not jobId or jobId == "" then return end
+	rejoining = true
+
+	task.spawn(function()
+		while attempts < MAX_ATTEMPTS do
+			attempts += 1
+			pcall(function()
+				TeleportService:TeleportToPlaceInstance(placeId, jobId, LP)
+			end)
+			task.wait(math.min(1.5 + (attempts * 0.75), 10))
+		end
+		rejoining = false
+	end)
+end
+
+if not (getgenv and getgenv().SameServerAutoRejoinLoaded) then
+	if getgenv then getgenv().SameServerAutoRejoinLoaded = true end
+
+	GuiService.ErrorMessageChanged:Connect(function(msg)
+		if msg and msg ~= "" then
+			task.wait(1)
+			rejoinSameServer()
+		end
+	end)
+
+	TeleportService.TeleportInitFailed:Connect(function(tpPlayer)
+		if tpPlayer == LP then
+			task.wait(1)
+			rejoinSameServer()
+		end
+	end)
+
+	Players.PlayerRemoving:Connect(function(plr)
+		if plr == LP then
+			rejoinSameServer()
+		end
+	end)
+end
