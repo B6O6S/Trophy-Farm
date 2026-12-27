@@ -39,7 +39,6 @@ local WHITELIST_EXACT = {
 	[4411905193] = true, -- joojoo_112244
 	[3260063925] = true, -- saadrkl
 }
-local whitelistedUserIds = WHITELIST_EXACT
 
 -- Prefix accounts (can get killed by murderer)
 local WHITELIST_PREFIXES = {
@@ -93,7 +92,7 @@ task.spawn(function()
 end)
 
 --------------------------------------------------------------------------------
--- AUTO RECONNECT & REJOIN (SAME SERVER ONLY)
+-- AUTO RECONNECT & REJOIN (SAME SERVER OR TARGET JOBID)
 --------------------------------------------------------------------------------
 local currentPlaceId = game.PlaceId
 local currentJobId = game.JobId
@@ -101,6 +100,15 @@ local rejoiningSameServer = false
 local rejoinAttempts = 0
 local MAX_REJOIN_ATTEMPTS = 15
 local isTeleportingOut = false
+local setGuiStatus = function(_) end
+
+local STATUS_GREEN = Color3.fromRGB(52, 211, 153)
+local STATUS_RED = Color3.fromRGB(248, 113, 113)
+
+local function setBotState(stateText, color)
+	if rejoiningSameServer or isTeleportingOut then return end
+	setGuiStatus(stateText, color)
+end
 
 local function queueSelfOnTeleport()
 	local queue = queue_on_teleport or (syn and syn.queue_on_teleport)
@@ -113,13 +121,13 @@ local function queueSelfOnTeleport()
 	end
 end
 
-local function reconnectToSameServerOnce()
-	if not currentJobId or currentJobId == "" then
+local function teleportToJobIdOnce(targetJobId)
+	if not targetJobId or targetJobId == "" then
 		return false
 	end
 	isTeleportingOut = true
 	local ok = pcall(function()
-		TeleportService:TeleportToPlaceInstance(currentPlaceId, currentJobId, LP)
+		TeleportService:TeleportToPlaceInstance(currentPlaceId, targetJobId, LP)
 	end)
 	if not ok then
 		isTeleportingOut = false
@@ -127,17 +135,30 @@ local function reconnectToSameServerOnce()
 	return ok
 end
 
-local function forceRejoinSameServer(reason)
-	if rejoiningSameServer or isTeleportingOut then return end
-	if not currentJobId or currentJobId == "" then return end
+local function forceJoinJobId(targetJobId, reason)
+	local cleanedJobId = tostring(targetJobId or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if cleanedJobId == "" then
+		setGuiStatus("Enter a JobId", STATUS_RED)
+		return false
+	end
+	if rejoiningSameServer or isTeleportingOut then
+		setGuiStatus("Teleport busy...", Color3.fromRGB(251, 191, 36))
+		return false
+	end
+
 	rejoiningSameServer = true
 	rejoinAttempts = 0
+	setGuiStatus("Joining JobId...", Color3.fromRGB(96, 165, 250))
 
 	task.spawn(function()
 		queueSelfOnTeleport()
 		while rejoinAttempts < MAX_REJOIN_ATTEMPTS do
 			rejoinAttempts += 1
-			reconnectToSameServerOnce()
+			local ok = teleportToJobIdOnce(cleanedJobId)
+			setGuiStatus(
+				(ok and "Joining " or "Retry ") .. rejoinAttempts .. "/" .. MAX_REJOIN_ATTEMPTS,
+				ok and Color3.fromRGB(96, 165, 250) or Color3.fromRGB(251, 191, 36)
+			)
 
 			local delaySeconds = math.min(1.5 + (rejoinAttempts * 0.75), 10)
 			task.wait(delaySeconds)
@@ -145,7 +166,15 @@ local function forceRejoinSameServer(reason)
 		end
 		rejoiningSameServer = false
 		isTeleportingOut = false
+		setGuiStatus("Join timed out", STATUS_RED)
 	end)
+
+	return true
+end
+
+local function forceRejoinSameServer(reason)
+	if not currentJobId or currentJobId == "" then return end
+	forceJoinJobId(currentJobId, reason)
 end
 
 if not getgenv or not getgenv().ZanwahSameServerRejoinConnected then
@@ -155,6 +184,7 @@ if not getgenv or not getgenv().ZanwahSameServerRejoinConnected then
 
 	GuiService.ErrorMessageChanged:Connect(function(msg)
 		if msg and msg ~= "" then
+			setGuiStatus("Error: " .. msg, STATUS_RED)
 			task.wait(1)
 			forceRejoinSameServer(msg)
 		end
@@ -163,6 +193,7 @@ if not getgenv or not getgenv().ZanwahSameServerRejoinConnected then
 	TeleportService.TeleportInitFailed:Connect(function(tpPlayer, teleportResult, errorMessage)
 		if tpPlayer == LP then
 			isTeleportingOut = false
+			setGuiStatus("TP failed, retrying...", Color3.fromRGB(251, 191, 36))
 			task.wait(1)
 			forceRejoinSameServer(tostring(teleportResult) .. " " .. tostring(errorMessage))
 		end
@@ -233,9 +264,12 @@ local isResettingFromGun = false
 local attackedTargets = {}
 local isMurdererLoopRunning = false
 local isResettingPlayer = false
+local cachedMurdererName = nil
 
 local customResetDuration = 0.35
 local resetStartStuds = 3.5
+local lastResetAttempt = 0
+local RESET_COORDINATE_COOLDOWN = 0.08
 
 --------------------------------------------------------------------------------
 -- LIGHTING & ENVIRONMENT OPTIMIZATION
@@ -261,14 +295,23 @@ end
 pcall(applyCleanSky)
 
 --------------------------------------------------------------------------------
--- NO COLLISION
+-- BUILT-IN AUTO NOCLIP (ALWAYS ACTIVE)
 --------------------------------------------------------------------------------
 RunService.Stepped:Connect(function()
+	local character = LP.Character
+	if character then
+		for _, part in ipairs(character:GetDescendants()) do
+			if part:IsA("BasePart") and part.CanCollide then
+				part.CanCollide = false
+			end
+		end
+	end
+
 	pcall(function()
 		for _, player in ipairs(Players:GetPlayers()) do
 			if player ~= LP and player.Character then
 				for _, part in ipairs(player.Character:GetDescendants()) do
-					if part:IsA("BasePart") then
+					if part:IsA("BasePart") and part.CanCollide then
 						part.CanCollide = false
 					end
 				end
@@ -320,13 +363,14 @@ LP.CharacterAdded:Connect(function()
 	isResettingFromGun = false
 	isMurdererLoopRunning = false
 	isResettingPlayer = false
+	lastResetAttempt = 0
 	attackedTargets = {}
 	applyMaxFps()
 	task.delay(0.2, CleanMap)
 end)
 
 --------------------------------------------------------------------------------
--- DISPLAY NAME UI
+-- DISPLAY NAME UI + JOBID JOIN (NOT DRAGGABLE)
 --------------------------------------------------------------------------------
 pcall(function()
 	local suffix = LP.Name:match("_(.+)$")
@@ -336,22 +380,165 @@ pcall(function()
 end)
 
 local playerGui = LP:WaitForChild("PlayerGui")
+local existingGui = playerGui:FindFirstChild("DisplayNameGui")
+if existingGui then
+	existingGui:Destroy()
+end
+
 local screenGuiName = Instance.new("ScreenGui")
 screenGuiName.Name = "DisplayNameGui"
 screenGuiName.ResetOnSpawn = false
+screenGuiName.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGuiName.Parent = playerGui
+
+local panel = Instance.new("Frame")
+panel.Name = "ControlPanel"
+panel.Size = UDim2.new(0, 320, 0, 100)
+panel.Position = UDim2.new(0.5, -160, 0, 12)
+panel.BackgroundColor3 = Color3.fromRGB(16, 19, 26)
+panel.BackgroundTransparency = 0.08
+panel.BorderSizePixel = 0
+panel.Active = false
+panel.Parent = screenGuiName
+
+local panelCorner = Instance.new("UICorner")
+panelCorner.CornerRadius = UDim.new(0, 12)
+panelCorner.Parent = panel
+
+local panelStroke = Instance.new("UIStroke")
+panelStroke.Color = Color3.fromRGB(63, 74, 97)
+panelStroke.Thickness = 1.2
+panelStroke.Parent = panel
+
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 42)
+header.BackgroundColor3 = Color3.fromRGB(24, 29, 39)
+header.BackgroundTransparency = 0.1
+header.BorderSizePixel = 0
+header.Parent = panel
+
+local headerCorner = Instance.new("UICorner")
+headerCorner.CornerRadius = UDim.new(0, 12)
+headerCorner.Parent = header
+
+local headerFix = Instance.new("Frame")
+headerFix.Size = UDim2.new(1, 0, 0, 12)
+headerFix.Position = UDim2.new(0, 0, 1, -12)
+headerFix.BackgroundColor3 = Color3.fromRGB(24, 29, 39)
+headerFix.BackgroundTransparency = 0.1
+headerFix.BorderSizePixel = 0
+headerFix.Parent = header
+
+local statusDot = Instance.new("Frame")
+statusDot.Size = UDim2.new(0, 9, 0, 9)
+statusDot.Position = UDim2.new(0, 12, 0.5, -4)
+statusDot.BackgroundColor3 = STATUS_GREEN
+statusDot.BorderSizePixel = 0
+statusDot.Parent = header
+
+local dotCorner = Instance.new("UICorner")
+dotCorner.CornerRadius = UDim.new(1, 0)
+dotCorner.Parent = statusDot
 
 local textLabel = Instance.new("TextLabel")
 textLabel.Name = "NameLabel"
-textLabel.Size = UDim2.new(0, 250, 0, 50)
-textLabel.Position = UDim2.new(0.5, -125, 0, 10)
-textLabel.BackgroundTransparency = 0.5
-textLabel.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-textLabel.TextScaled = true
-textLabel.Font = Enum.Font.SourceSansBold
+textLabel.Size = UDim2.new(1, -128, 1, 0)
+textLabel.Position = UDim2.new(0, 28, 0, 0)
+textLabel.BackgroundTransparency = 1
+textLabel.TextColor3 = Color3.fromRGB(243, 244, 246)
+textLabel.TextSize = 16
+textLabel.TextXAlignment = Enum.TextXAlignment.Left
+textLabel.TextTruncate = Enum.TextTruncate.AtEnd
+textLabel.Font = Enum.Font.GothamBold
 textLabel.Text = LP.DisplayName
-textLabel.Parent = screenGuiName
+textLabel.Parent = header
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Name = "StatusLabel"
+statusLabel.Size = UDim2.new(0, 96, 0, 22)
+statusLabel.Position = UDim2.new(1, -104, 0.5, -11)
+statusLabel.BackgroundColor3 = Color3.fromRGB(34, 42, 56)
+statusLabel.TextColor3 = STATUS_GREEN
+statusLabel.TextSize = 11
+statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+statusLabel.Font = Enum.Font.GothamBold
+statusLabel.Text = "AFK"
+statusLabel.Parent = header
+
+local statusCorner = Instance.new("UICorner")
+statusCorner.CornerRadius = UDim.new(0, 6)
+statusCorner.Parent = statusLabel
+
+local row = Instance.new("Frame")
+row.Name = "JobIdRow"
+row.Size = UDim2.new(1, -24, 0, 36)
+row.Position = UDim2.new(0, 12, 0, 52)
+row.BackgroundTransparency = 1
+row.Parent = panel
+
+local jobInput = Instance.new("TextBox")
+jobInput.Name = "JobIdInput"
+jobInput.Size = UDim2.new(1, -102, 1, 0)
+jobInput.Position = UDim2.new(0, 0, 0, 0)
+jobInput.BackgroundColor3 = Color3.fromRGB(10, 12, 17)
+jobInput.TextColor3 = Color3.fromRGB(229, 231, 235)
+jobInput.PlaceholderColor3 = Color3.fromRGB(107, 114, 128)
+jobInput.PlaceholderText = "Paste Server JobId..."
+jobInput.Text = ""
+jobInput.ClearTextOnFocus = true
+jobInput.TextSize = 12
+jobInput.Font = Enum.Font.Code
+jobInput.TextXAlignment = Enum.TextXAlignment.Left
+jobInput.Parent = row
+
+local inputCorner = Instance.new("UICorner")
+inputCorner.CornerRadius = UDim.new(0, 8)
+inputCorner.Parent = jobInput
+
+local inputStroke = Instance.new("UIStroke")
+inputStroke.Color = Color3.fromRGB(55, 65, 81)
+inputStroke.Thickness = 1
+inputStroke.Parent = jobInput
+
+local inputPad = Instance.new("UIPadding")
+inputPad.PaddingLeft = UDim.new(0, 8)
+inputPad.PaddingRight = UDim.new(0, 8)
+inputPad.Parent = jobInput
+
+local joinBtn = Instance.new("TextButton")
+joinBtn.Name = "JoinButton"
+joinBtn.Size = UDim2.new(0, 94, 1, 0)
+joinBtn.Position = UDim2.new(1, -94, 0, 0)
+joinBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+joinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+joinBtn.TextSize = 12
+joinBtn.Font = Enum.Font.GothamBold
+joinBtn.Text = "Join"
+joinBtn.AutoButtonColor = true
+joinBtn.Parent = row
+
+local joinCorner = Instance.new("UICorner")
+joinCorner.CornerRadius = UDim.new(0, 8)
+joinCorner.Parent = joinBtn
+
+setGuiStatus = function(text, color)
+	statusLabel.Text = tostring(text)
+	if color then
+		statusLabel.TextColor3 = color
+		statusDot.BackgroundColor3 = color
+	end
+end
+
+joinBtn.MouseButton1Click:Connect(function()
+	forceJoinJobId(jobInput.Text, "Manual GUI")
+end)
+
+jobInput.FocusLost:Connect(function(enterPressed)
+	if enterPressed then
+		forceJoinJobId(jobInput.Text, "Manual GUI Enter")
+	end
+end)
 
 LP:GetPropertyChangedSignal("DisplayName"):Connect(function()
 	textLabel.Text = LP.DisplayName
@@ -385,6 +572,14 @@ local function getPlayerData()
 
 	table.sort(parts)
 	return myRole, murdererPlayerName, table.concat(parts, "|")
+end
+
+local function isWhitelistedMurdererActive()
+	if not cachedMurdererName or cachedMurdererName == "" then
+		return false
+	end
+	local murdererPlayer = Players:FindFirstChild(cachedMurdererName)
+	return murdererPlayer ~= nil and isWhitelisted(murdererPlayer)
 end
 
 local function getKnife()
@@ -478,6 +673,7 @@ local MURDERER_TARGET_CFRAME = CFrame.new(-355.0, 113.7, 350.8)
 local function runMurdererLogic()
 	if isMurdererLoopRunning then return end
 	isMurdererLoopRunning = true
+	setBotState("AFK", STATUS_GREEN)
 
 	task.spawn(function()
 		task.wait(8)
@@ -494,6 +690,7 @@ local function runMurdererLogic()
 		end
 
 		while isMurdererLoopRunning do
+			setBotState("AFK", STATUS_GREEN)
 			local char = LP.Character
 			local backpack = LP:FindFirstChildOfClass("Backpack")
 			local humanoid = char and char:FindFirstChildOfClass("Humanoid")
@@ -535,20 +732,34 @@ local function runMurdererLogic()
 end
 
 --------------------------------------------------------------------------------
--- RESET / FLING LOGIC
+-- RESET / FLING LOGIC (FROM LOOP-RESET SCRIPT)
 --------------------------------------------------------------------------------
-local function touch(a, b)
-	if typeof(firetouchinterest) ~= "function" then return end
+local function setRootReference(root, target)
 	pcall(function()
-		firetouchinterest(a, b, 0)
-		firetouchinterest(a, b, 1)
+		if sethiddenproperty then
+			if InstanceHandle and InstanceHandle.new then
+				sethiddenproperty(root, "PhysicsRepRootRef", InstanceHandle.new(target))
+			end
+			sethiddenproperty(root, "PhysicsRepRootPart", target)
+		end
 	end)
 end
 
 local function clearRootReference(root)
-	if typeof(sethiddenproperty) ~= "function" then return end
 	pcall(function()
-		sethiddenproperty(root, "PhysicsRepRootPart", nil)
+		if sethiddenproperty then
+			sethiddenproperty(root, "PhysicsRepRootRef", nil)
+			sethiddenproperty(root, "PhysicsRepRootPart", nil)
+		end
+	end)
+end
+
+local function touch(a, b)
+	pcall(function()
+		if firetouchinterest then
+			firetouchinterest(a, b, 0)
+			firetouchinterest(a, b, 1)
+		end
 	end)
 end
 
@@ -558,29 +769,41 @@ local function fullyRestoreCharacter(character, savedData)
 	local rootPart = character:FindFirstChild("HumanoidRootPart")
 	if not humanoid or not rootPart then return end
 	humanoid.PlatformStand = false
+	for _, track in ipairs(humanoid:GetPlayingAnimationTracks()) do
+		track:Stop()
+	end
 	rootPart.AssemblyLinearVelocity = Vector3.zero
 	rootPart.AssemblyAngularVelocity = Vector3.zero
 	rootPart.CFrame = savedData.cframe
 	clearRootReference(rootPart)
 	humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
 	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then part.CanCollide = true end
+		if part:IsA("BasePart") then part.CanCollide = false end
 	end
 end
 
 local function resetPlayer(TargetPlayer)
-	if isResettingPlayer or not TargetPlayer or TargetPlayer == LP then return false end
-	if whitelistedUserIds[TargetPlayer.UserId] then return false end
+	if isResettingPlayer then return false end
+	if isWhitelistedMurdererActive() then return false end
+	if not TargetPlayer then return false end
+	if TargetPlayer == LP then return false end
+	if isWhitelisted(TargetPlayer) then return false end
+	if tick() - lastResetAttempt < RESET_COORDINATE_COOLDOWN then return false end
+	lastResetAttempt = tick()
 
 	local Character = LP.Character
-	local Humanoid = Character and Character:FindFirstChildOfClass("Humanoid")
+	if not Character then return false end
+	local Humanoid = Character:FindFirstChildOfClass("Humanoid")
 	local RootPart = Humanoid and Humanoid.RootPart
 	local TCharacter = TargetPlayer.Character
-	local TRootPart = TCharacter and TCharacter:FindFirstChild("HumanoidRootPart")
-	local THead = TCharacter and TCharacter:FindFirstChild("Head")
-	if not (Humanoid and RootPart and TRootPart) then return false end
+	if not (Character and Humanoid and RootPart and TCharacter) then return false end
+	local TRootPart = TCharacter:FindFirstChild("HumanoidRootPart")
+	local THead = TCharacter:FindFirstChild("Head")
+	if not TRootPart then return false end
 
 	isResettingPlayer = true
+	setBotState("RESETTING", STATUS_RED)
+
 	local savedData = { cframe = RootPart.CFrame }
 	Humanoid.PlatformStand = true
 
@@ -595,71 +818,106 @@ local function resetPlayer(TargetPlayer)
 	bg.Parent = RootPart
 
 	local previousDestroyHeight = Workspace.FallenPartsDestroyHeight
-	pcall(function() Workspace.FallenPartsDestroyHeight = 0/0 end)
+	Workspace.FallenPartsDestroyHeight = 0/0
 
 	local startTime = tick()
+	local completed = false
+
 	local conn
 	conn = RunService.Heartbeat:Connect(function()
-		if tick() - startTime > customResetDuration or not TargetPlayer.Character or not TRootPart.Parent then
-			pcall(function() Workspace.FallenPartsDestroyHeight = previousDestroyHeight end)
+		if isWhitelistedMurdererActive() or tick() - startTime > customResetDuration or not TargetPlayer.Character or not TRootPart.Parent then
+			Workspace.FallenPartsDestroyHeight = previousDestroyHeight
 			if bv.Parent then bv:Destroy() end
 			if bg.Parent then bg:Destroy() end
+			clearRootReference(RootPart)
 			fullyRestoreCharacter(Character, savedData)
 			if conn then conn:Disconnect() end
-			isResettingPlayer = false
+			completed = true
 			return
 		end
-
-		if TRootPart.Parent and Character.Parent then
+		if TRootPart and TRootPart.Parent and Character and Character.Parent then
 			local targetPos = THead and THead.Position or (TRootPart.Position + Vector3.new(0, resetStartStuds, 0))
 			RootPart.CFrame = CFrame.new(targetPos) * CFrame.Angles(math.pi / 2, 0, 0)
 			RootPart.AssemblyLinearVelocity = Vector3.new(0, -50000, 0)
 			RootPart.AssemblyAngularVelocity = Vector3.new(7500, 7500, 7500)
-
 			for _ = 1, 5 do
 				touch(RootPart, TRootPart)
 				if THead then touch(RootPart, THead) end
 			end
+			setRootReference(RootPart, TRootPart)
 		end
 	end)
 
+	while not completed and TargetPlayer.Parent and Character.Parent do
+		task.wait(0.02)
+	end
+
+	if not completed then
+		Workspace.FallenPartsDestroyHeight = previousDestroyHeight
+		if bv.Parent then bv:Destroy() end
+		if bg.Parent then bg:Destroy() end
+		clearRootReference(RootPart)
+		fullyRestoreCharacter(Character, savedData)
+		if conn then conn:Disconnect() end
+	end
+
+	isResettingPlayer = false
 	return true
 end
 
 --------------------------------------------------------------------------------
--- BACKGROUND RESET LOOP (THROTTLED)
+-- BACKGROUND RESET LOOP (ULTRA-FAST SWITCHING)
 --------------------------------------------------------------------------------
 task.spawn(function()
-	while task.wait(0.25) do
-		local myRole = select(1, getPlayerData())
-		if myRole ~= "Murderer" then
+	while task.wait(0.05) do
+		local myRole, murdererName = getPlayerData()
+		if murdererName ~= nil then
+			cachedMurdererName = murdererName
+		end
+
+		if myRole == "Murderer" or isWhitelistedMurdererActive() then
+			setBotState("AFK", STATUS_GREEN)
+		else
 			isMurdererLoopRunning = false
 			local char = LP.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local foundTarget = false
 
 			if hum and hum.Health > 0 and not isResettingPlayer then
 				for _, p in ipairs(Players:GetPlayers()) do
+					if isWhitelistedMurdererActive() then break end
 					if p ~= LP and not isWhitelisted(p) then
-						resetPlayer(p)
-						break
+						local tRoot = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+						if tRoot then
+							foundTarget = true
+							setBotState("RESETTING", STATUS_RED)
+							resetPlayer(p)
+						end
 					end
 				end
 			elseif char then
 				for _, p in ipairs(Players:GetPlayers()) do
+					if isWhitelistedMurdererActive() then break end
 					if p ~= LP and not isWhitelisted(p) then
-						pcall(function()
-							local tRoot = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-							local myRoot = char:FindFirstChild("HumanoidRootPart")
-							if tRoot and myRoot then
+						local tRoot = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+						local myRoot = char:FindFirstChild("HumanoidRootPart")
+						if tRoot and myRoot then
+							foundTarget = true
+							setBotState("RESETTING", STATUS_RED)
+							pcall(function()
 								myRoot.CFrame = tRoot.CFrame * CFrame.new(0, 3, 0)
 								myRoot.AssemblyLinearVelocity = Vector3.new(0, -50000, 0)
 								for _ = 1, 3 do
 									touch(myRoot, tRoot)
 								end
-							end
-						end)
+							end)
+						end
 					end
 				end
+			end
+
+			if not foundTarget and not isResettingPlayer then
+				setBotState("AFK", STATUS_GREEN)
 			end
 		end
 	end
@@ -672,7 +930,10 @@ task.spawn(function()
 	while task.wait(1) do
 		if tick() - scriptLoadTime > INITIAL_LOAD_DELAY then
 			pcall(function()
-				local myRole, _, roundIdentifier = getPlayerData()
+				local myRole, murdererName, roundIdentifier = getPlayerData()
+				if murdererName ~= nil then
+					cachedMurdererName = murdererName
+				end
 				if not myRole then return end
 				if roundIdentifier ~= lastRoundIdentifier then
 					lastRoundIdentifier = roundIdentifier
