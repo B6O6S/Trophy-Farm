@@ -20,17 +20,8 @@ local function runUrl(url)
     end
 end
 
--- 1st: Intro
-runUrl("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Intro")
-
--- Wait 2 seconds before starting the rest
-task.wait(2)
-
--- 2nd: AutoFarm
+-- 1st: AutoFarm
 runUrl("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/AutoFarm")
 
--- 3rd: Farm Progress
-runUrl("https://raw.githubusercontent.com/B6O6S/Trophy-Farm/refs/heads/main/Farm%20Progress")
-
--- 4th: Pastebin script
+-- 2nd: Anti AFK
 runUrl("https://pastebin.com/raw/jsUQ65Ar")
