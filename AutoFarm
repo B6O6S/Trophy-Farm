@@ -1,6 +1,3 @@
---!nocheck
--- ZANWAH HUB ❄️ - Modular Client Rewrite (Executor / Delta Safe)
-
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,8 +6,6 @@ local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
 local StarterGui = game:GetService("StarterGui")
 local SoundService = game:GetService("SoundService")
-local TeleportService = game:GetService("TeleportService")
-local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local Stats = game:GetService("Stats")
 local HttpService = game:GetService("HttpService")
@@ -24,9 +19,6 @@ local Camera = Workspace.CurrentCamera
 local INITIAL_PLACE_ID = game.PlaceId
 local INITIAL_JOB_ID = tostring(game.JobId or "")
 
--- ============================================================================
--- 0. GENERATION GUARD & CLEANUP
--- ============================================================================
 local ENV = (type(getgenv) == "function" and getgenv()) or _G
 if type(ENV.ZanwahHubGuiCleanup) == "function" then
 	pcall(ENV.ZanwahHubGuiCleanup)
@@ -64,9 +56,6 @@ end
 
 local RootMaid = Maid.new()
 
--- ============================================================================
--- 1. CORE HUB STATE & CONFIG (ADD NEW FEATURES HERE)
--- ============================================================================
 local THEME = {
 	Accent = Color3.fromRGB(98, 164, 206),
 	AccentBright = Color3.fromRGB(168, 224, 255),
@@ -155,7 +144,6 @@ local Hub = {
 		setFps = false,
 		showFarmProgress = false,
 		showIntroOnExecute = true,
-		autoRejoin = false,
 	},
 	Runtime = {
 		isBagFull = false,
@@ -172,7 +160,6 @@ local Hub = {
 		ping = 0,
 		fps = 60,
 		targetFps = 60,
-		rejoinActive = false,
 	},
 	Sets = {
 		ignoredSheriffs = {},
@@ -208,7 +195,7 @@ local Settings = {
 	espInnocent = false, espSheriff = false, espHero = false, espMurderer = false,
 	fpsBoost = false, optimizeCoins = false, noReloadAnim = false,
 	setFps = false, targetFps = 60,
-	showFarmProgress = false, showIntroOnExecute = true, autoRejoin = false,
+	showFarmProgress = false, showIntroOnExecute = true,
 	mainPos = { 0.5, -142, 0.5, -158 },
 	pillPos = { 0, 10, 0.5, -38 },
 }
@@ -265,9 +252,6 @@ end
 
 loadSettings()
 
--- ============================================================================
--- 2. SHARED CHARACTER & WORLD HELPERS
--- ============================================================================
 local function getCharacterParts(plr)
 	plr = plr or LocalPlayer
 	local char = plr.Character
@@ -400,9 +384,6 @@ local function teleportToSafePlatform(root, hum)
 	Hub.Runtime.isAtSafeZone = true
 end
 
--- ============================================================================
--- 3. ROLE & COMBAT MODULE
--- ============================================================================
 local RoleService = { data = nil, timestamp = 0, TTL = 3.0, refreshing = false }
 function RoleService:Get(force)
 	local now = os.clock()
@@ -497,8 +478,6 @@ local function pickProtectedTarget()
 		end
 	end
 	if #candidates == 0 then return nil end
-
-	-- Keep existing protected target if still in server and alive
 	if Hub.Runtime.protectedTargetUserId then
 		for _, p in ipairs(candidates) do
 			if p.UserId == Hub.Runtime.protectedTargetUserId then
@@ -506,16 +485,12 @@ local function pickProtectedTarget()
 			end
 		end
 	end
-
-	-- Prefer a friend if present
 	for _, p in ipairs(candidates) do
 		if isFriendWithLocal(p) then
 			Hub.Runtime.protectedTargetUserId = p.UserId
 			return p
 		end
 	end
-
-	-- Otherwise keep 1 arbitrary player
 	local chosen = candidates[1]
 	Hub.Runtime.protectedTargetUserId = chosen.UserId
 	return chosen
@@ -616,9 +591,6 @@ local function resetCamera()
 	end)
 end
 
--- ============================================================================
--- 4. COIN FARM, VISUALS & PATH MODULE
--- ============================================================================
 local activeTargetInst, pathStartPos, pathDesiredPos = nil, nil, nil
 local farmSteppedConn, farmHeartbeatConn, highlightConn, auraConn, stateGuardConn, espConn = nil, nil, nil, nil, nil, nil
 local optimizeCoinsConn, fpsBoostAddedConn = nil, nil
@@ -819,9 +791,6 @@ local function syncCoinHighlights()
 	end
 end
 
--- ============================================================================
--- 4B. SMALLEST MAP AUTO-VOTE MODULE (TP -> RESET -> RE-TP)
--- ============================================================================
 local autoVoteCleanup = nil
 
 local function stopAutoVoteSmallestMaps()
@@ -1095,9 +1064,6 @@ local function startAutoVoteSmallestMaps()
 	end
 end
 
--- ============================================================================
--- 4C. PLAYER ROLE ESP MODULE
--- ============================================================================
 local function clearEspHighlights()
 	for plr, hl in pairs(Hub.Sets.espHighlights) do
 		if hl and hl.Parent then pcall(function() hl:Destroy() end) end
@@ -1133,7 +1099,6 @@ end
 local function syncEspHighlights()
 	local anyEsp = Hub.Flags.espInnocent or Hub.Flags.espSheriff or Hub.Flags.espHero or Hub.Flags.espMurderer
 	if not anyEsp then clearEspHighlights() return end
-
 	local activePlayers = {}
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= LocalPlayer then
@@ -1160,7 +1125,6 @@ local function syncEspHighlights()
 			end
 		end
 	end
-
 	for plr, hl in pairs(Hub.Sets.espHighlights) do
 		if not activePlayers[plr] then
 			if hl and hl.Parent then pcall(function() hl:Destroy() end) end
@@ -1188,9 +1152,6 @@ local function updateEspLoop()
 	end
 end
 
--- ============================================================================
--- 4D. OPTIMIZATIONS MODULE (FPS BOOST, OPTIMIZE COINS, NO RELOAD ANIM, SET FPS)
--- ============================================================================
 local function applyTargetFps()
 	local fps = math.clamp(math.floor(tonumber(Hub.Runtime.targetFps) or CONFIG.DefaultFps), CONFIG.MinFps, CONFIG.MaxFps)
 	local val = Hub.Flags.setFps and tostring(fps) or "0"
@@ -1381,7 +1342,6 @@ local function bindCharacterNoReload(char)
 	reloadAnimMaid = Maid.new()
 	isGunEquipped = false
 	if not char or not Hub.Flags.noReloadAnim then return end
-
 	local function checkEquipped()
 		isGunEquipped = false
 		for _, ch in ipairs(char:GetChildren()) do
@@ -1391,7 +1351,6 @@ local function bindCharacterNoReload(char)
 			end
 		end
 	end
-
 	checkEquipped()
 	reloadAnimMaid:Give(char.ChildAdded:Connect(function(child)
 		if isGunTool(child) then
@@ -1412,7 +1371,6 @@ local function bindCharacterNoReload(char)
 			bindAnimatorNoReload(desc)
 		end
 	end))
-
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local anim = hum and hum:FindFirstChildOfClass("Animator")
 	if anim then bindAnimatorNoReload(anim) end
@@ -1430,12 +1388,8 @@ local function updateNoReloadAnim()
 	end
 end
 
--- ============================================================================
--- 4E. SETTINGS MODULE (SHOW FARM PROGRESS, SHOW INTRO, ZANWAH AUTO REJOIN)
--- ============================================================================
 local farmProgressCleanup = nil
 local introCleanup = nil
-local rejoinMaid = Maid.new()
 local notify
 
 local function stopFarmProgress()
@@ -1614,11 +1568,9 @@ local function startFarmProgress()
 		if not SessionStartClock then SessionStartClock = os.clock() end
 		SessionTokens += 1
 		updateSessionRateLabel()
-
 		if Finished then return end
 		if CollectedCount == 0 and not StartTime then StartTime = os.clock() end
 		CollectedCount = math.clamp(CollectedCount + 1, 0, maxVal)
-
 		if CollectedCount >= maxVal then
 			Finished = true
 			local elapsed = StartTime and (os.clock() - StartTime) or 0
@@ -1629,7 +1581,6 @@ local function startFarmProgress()
 			animateBar(1)
 			return
 		end
-
 		countLabel.Text = string.format("%d / %d", CollectedCount, maxVal)
 		animateBar(CollectedCount / maxVal)
 	end
@@ -2058,156 +2009,6 @@ local function playIntro()
 	end)
 end
 
--- ============================================================================
--- ZANWAH AUTO REJOIN (SAME SERVER ONLY)
--- ============================================================================
-local REJOIN_MAX_ATTEMPTS = 30
-local REJOIN_INITIAL_DELAY = 1
-local REJOIN_MAX_DELAY = 8
-
-local rejoinRunning = false
-local rejoinAttempts = 0
-local lastRejoinTrigger = 0
-
-local function queueScript()
-	local queue = queue_on_teleport
-	if not queue and type(syn) == "table" then
-		queue = syn.queue_on_teleport
-	end
-	if type(queue) == "function" then
-		pcall(queue, [[
-			-- Re-execute your script here if desired.
-		]])
-	end
-end
-
-local function getExactServerIds()
-	local placeId = tonumber(game.PlaceId) or tonumber(INITIAL_PLACE_ID) or 0
-	local jobId = tostring(game.JobId or "")
-	if jobId == "" then
-		jobId = INITIAL_JOB_ID
-	end
-	return placeId, jobId
-end
-
-local function teleportSameServer()
-	if not LocalPlayer or not LocalPlayer.Parent then
-		return false
-	end
-
-	local placeId, jobId = getExactServerIds()
-	if placeId == 0 or jobId == "" then
-		warn("[Zanwah Rejoin] Invalid JobId.")
-		return false
-	end
-
-	local success, err = pcall(function()
-		TeleportService:TeleportToPlaceInstance(placeId, jobId, LocalPlayer)
-	end)
-
-	if not success then
-		warn("[Zanwah Rejoin] Error:", err)
-		return false
-	end
-
-	return true
-end
-
-local function forceRejoin(reason)
-	if not Hub.Flags.autoRejoin or rejoinRunning then
-		return
-	end
-
-	if os.clock() - lastRejoinTrigger < 2 then
-		return
-	end
-
-	local _, jobId = getExactServerIds()
-	if jobId == "" then
-		warn("[Zanwah Rejoin] Invalid JobId.")
-		if notify then notify("Invalid JobId — cannot rejoin", 3) end
-		return
-	end
-
-	lastRejoinTrigger = os.clock()
-	rejoinRunning = true
-	Hub.Runtime.rejoinActive = true
-	rejoinAttempts = 0
-
-	warn("[Zanwah Rejoin] Triggered:", tostring(reason))
-
-	task.spawn(function()
-		while Hub.Flags.autoRejoin and rejoinAttempts < REJOIN_MAX_ATTEMPTS do
-			rejoinAttempts += 1
-			warn("[Zanwah Rejoin] Attempt " .. rejoinAttempts .. "/" .. REJOIN_MAX_ATTEMPTS)
-
-			queueScript()
-			teleportSameServer()
-
-			local delayTime = math.min(
-				REJOIN_INITIAL_DELAY * (1.5 ^ (rejoinAttempts - 1)),
-				REJOIN_MAX_DELAY
-			)
-
-			task.wait(delayTime)
-
-			if not LocalPlayer.Parent then
-				break
-			end
-		end
-
-		rejoinRunning = false
-		Hub.Runtime.rejoinActive = false
-		warn("[Zanwah Rejoin] Retry cycle ended.")
-	end)
-end
-
-local function updateAutoRejoin()
-	rejoinMaid:Destroy()
-	rejoinMaid = Maid.new()
-
-	if not Hub.Flags.autoRejoin then
-		rejoinRunning = false
-		Hub.Runtime.rejoinActive = false
-		ENV.ZanwahRejoinRunning = false
-		return
-	end
-
-	local _, jobId = getExactServerIds()
-	if jobId == "" then
-		warn("[Zanwah Rejoin] Invalid JobId.")
-		ENV.ZanwahRejoinRunning = false
-		return
-	end
-
-	ENV.ZanwahRejoinRunning = true
-
-	pcall(function()
-		rejoinMaid:Give(GuiService.ErrorMessageChanged:Connect(function(message)
-			if message and message ~= "" then
-				forceRejoin("Roblox Error: " .. tostring(message))
-			end
-		end))
-	end)
-
-	pcall(function()
-		rejoinMaid:Give(TeleportService.TeleportInitFailed:Connect(function(teleportPlayer, result, errorMessage)
-			if teleportPlayer == LocalPlayer then
-				warn("[Zanwah Rejoin] Teleport failed:", result, errorMessage)
-				forceRejoin("Teleport Failed: " .. tostring(result) .. " " .. tostring(errorMessage))
-			end
-		end))
-	end)
-
-	pcall(function()
-		rejoinMaid:Give(LocalPlayer.OnTeleport:Connect(function(state)
-			if state == Enum.TeleportState.Failed then
-				forceRejoin("Player Teleport State Failed")
-			end
-		end))
-	end)
-end
-
 local function collectNearbyCoins()
 	local _, root = getCharacterParts(LocalPlayer)
 	if not root then return end
@@ -2429,11 +2230,9 @@ local function markBagFullAndStopFarm()
 	restoreNormalState()
 end
 
--- ============================================================================
--- 5. COMBAT LOOPS (HOOKED INTO Hub.Hooks)
--- ============================================================================
 local lastResetAttempt = 0
 local lastAutoShootClock = 0
+local lastShotTarget = nil
 
 local function setRootReference(root, target)
 	pcall(function()
@@ -2579,7 +2378,6 @@ Hub.Hooks.noReloadAnim = function() updateNoReloadAnim() end
 Hub.Hooks.setFps = function() applyTargetFps() end
 Hub.Hooks.showFarmProgress = function(v) if v then startFarmProgress() else stopFarmProgress() end end
 Hub.Hooks.showIntroOnExecute = function(v) if not v then stopIntro() end end
-Hub.Hooks.autoRejoin = function() updateAutoRejoin() end
 
 Hub.Hooks.autoShootMurd = function(v)
 	if not v then
@@ -2587,22 +2385,38 @@ Hub.Hooks.autoShootMurd = function(v)
 		Hub.Runtime.isAtSafeZone = false
 		Hub.Runtime.isShootingActive = false
 		lastAutoShootClock = 0
+		lastShotTarget = nil
 		resetCamera()
 		return
 	end
-	spawnManagedLoop("autoShootMurd", 1.0, function()
+	spawnManagedLoop("autoShootMurd", 0.25, function()
 		if not Hub.Runtime.isBagFull then
 			Hub.Runtime.isShootingActive = false
 			return
 		end
 		local _, root, hum = getCharacterParts(LocalPlayer)
 		if not root or not hum or hum.Health <= 0 then return end
+		if lastShotTarget and not isAlivePlayer(lastShotTarget) then
+			pcall(function() hum:UnequipTools() end)
+			lastShotTarget = nil
+			Hub.Runtime.isShootingActive = false
+			resetCamera()
+			return
+		end
 		if not Hub.Runtime.hasTeleportedToSafeZone then
 			teleportToSafePlatform(root, hum)
 			Hub.Runtime.hasTeleportedToSafeZone = true
 		end
 		local m = getMurderer()
-		local mRoot = m and m.Character and (m.Character:FindFirstChild("HumanoidRootPart") or m.Character:FindFirstChild("UpperTorso"))
+		if not m or not isAlivePlayer(m) then
+			if Hub.Runtime.isShootingActive then
+				pcall(function() hum:UnequipTools() end)
+				Hub.Runtime.isShootingActive = false
+				resetCamera()
+			end
+			return
+		end
+		local mRoot = m.Character and (m.Character:FindFirstChild("HumanoidRootPart") or m.Character:FindFirstChild("UpperTorso"))
 		if not mRoot then return end
 		Hub.Runtime.isShootingActive = true
 		spectateTarget(m)
@@ -2617,6 +2431,7 @@ Hub.Hooks.autoShootMurd = function(v)
 		local remote = findGunRemote()
 		if remote and Camera then
 			lastAutoShootClock = now
+			lastShotTarget = m
 			local origin = Camera.CFrame.Position
 			local aim = mRoot.Position + mRoot.AssemblyLinearVelocity * 0.12
 			remote:FireServer(CFrame.lookAt(origin, aim), CFrame.new(aim))
@@ -2661,7 +2476,6 @@ Hub.Hooks.autoResetSheriff = function(v)
 		RoleService:Get(true)
 		local s = getSheriff()
 		if not s or not isAlivePlayer(s) or Hub.Sets.ignoredSheriffs[s.UserId] then return end
-
 		local survivedAll = false
 		for attempt = 1, 3 do
 			if not Hub.Flags.autoResetSheriff or not isAlive() or isLocalMurderer() or Hub.Runtime.isFarmEngaged or hasCoinsSpawned() or not isAlivePlayer(s) then
@@ -2678,7 +2492,6 @@ Hub.Hooks.autoResetSheriff = function(v)
 				survivedAll = true
 			end
 		end
-
 		if survivedAll then
 			Hub.Sets.ignoredSheriffs[s.UserId] = true
 		end
@@ -2729,9 +2542,6 @@ RootMaid:Give(task.spawn(function()
 	end
 end))
 
--- ============================================================================
--- 6. GUI BUILDER (TABS + ROLE TAGS + EXACT SCROLL BOUNDS + GRADIENTS)
--- ============================================================================
 local function getGuiParent()
 	if type(gethui) == "function" then
 		local ok, h = pcall(gethui)
@@ -3257,18 +3067,16 @@ end)
 addSection(settingsTab, "Hub Settings")
 addFlagToggle(settingsTab, "Show Farm Progress", "showFarmProgress")
 addFlagToggle(settingsTab, "Show Intro On Execute", "showIntroOnExecute")
-addFlagToggle(settingsTab, "Auto Rejoin", "autoRejoin")
 addActionButton(settingsTab, "Server JobId", "COPY JOBID", function(btn)
-	local _, jobId = getExactServerIds()
+	local jobId = tostring(game.JobId or "")
+	if jobId == "" then jobId = INITIAL_JOB_ID end
 	if not jobId or jobId == "" then
 		notify("No valid JobId found for this server", 2.5)
 		return
 	end
-
 	local copyFn = (type(setclipboard) == "function" and setclipboard)
 		or (type(toclipboard) == "function" and toclipboard)
 		or (syn and type(syn.write_clipboard) == "function" and syn.write_clipboard)
-
 	if copyFn then
 		local ok = pcall(copyFn, jobId)
 		if ok then
@@ -3280,7 +3088,6 @@ addActionButton(settingsTab, "Server JobId", "COPY JOBID", function(btn)
 			return
 		end
 	end
-
 	notify("Clipboard not supported by executor", 2.5)
 end)
 
@@ -3311,9 +3118,6 @@ togglePill.MouseButton1Click:Connect(function()
 	end
 end)
 
--- ============================================================================
--- 7. LIFECYCLE, ANTI-VOID, ANTI-AFK, STATS, GRADIENTS & CLEANUP
--- ============================================================================
 local lastGradStep = 0
 RootMaid:Give(RunService.RenderStepped:Connect(function(dt)
 	if not Hub.Running then return end
@@ -3341,6 +3145,7 @@ RootMaid:Give(LocalPlayer.CharacterAdded:Connect(function(char)
 	Hub.Runtime.hasTeleportedToSafeZone = false
 	Hub.Runtime.isAtSafeZone = false
 	Hub.Runtime.isShootingActive = false
+	lastShotTarget = nil
 	Hub.Runtime.isVotingActive = false
 	Hub.Runtime.protectedTargetUserId = nil
 	Hub.Runtime.hasKilledProtectedAfterMax = false
@@ -3398,13 +3203,11 @@ RootMaid:Give(RunService.RenderStepped:Connect(function()
 		frameCount = 0
 		lastStatsUpdate = tick()
 		Hub.Runtime.fps = fps
-
 		local ping = 0
 		pcall(function()
 			ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
 		end)
 		Hub.Runtime.ping = ping
-
 		if fpsLabel and fpsLabel.Parent then
 			fpsLabel.Text = fps .. " FPS"
 			if fps >= 50 then
@@ -3415,7 +3218,6 @@ RootMaid:Give(RunService.RenderStepped:Connect(function()
 				fpsLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
 			end
 		end
-
 		if pingLabel and pingLabel.Parent then
 			pingLabel.Text = ping .. "ms"
 			if ping <= 150 then
@@ -3440,6 +3242,7 @@ task.spawn(function()
 			Hub.Runtime.isBagFull = false
 			Hub.Runtime.hasTeleportedToSafeZone = false
 			Hub.Runtime.isAtSafeZone = false
+			lastShotTarget = nil
 			Hub.Runtime.protectedTargetUserId = nil
 			Hub.Runtime.hasKilledProtectedAfterMax = false
 			table.clear(Hub.Sets.ignoredSheriffs)
@@ -3483,15 +3286,12 @@ local function fullCleanup()
 	Hub.Running = false
 	for k in pairs(Hub.Flags) do Hub.Flags[k] = false end
 	Hub.Runtime.isVotingActive = false
-	Hub.Runtime.rejoinActive = false
-	rejoinRunning = false
-	ENV.ZanwahRejoinRunning = false
+	lastShotTarget = nil
 	table.clear(animatedGradients)
 	if highlightConn then highlightConn:Disconnect() highlightConn = nil end
 	if espConn then espConn:Disconnect() espConn = nil end
 	if optimizeCoinsConn then optimizeCoinsConn:Disconnect() optimizeCoinsConn = nil end
 	if fpsBoostAddedConn then fpsBoostAddedConn:Disconnect() fpsBoostAddedConn = nil end
-	rejoinMaid:Destroy()
 	if noclipConn then noclipConn:Disconnect() noclipConn = nil end
 	reloadAnimMaid:Destroy()
 	stopAutoVoteSmallestMaps()
