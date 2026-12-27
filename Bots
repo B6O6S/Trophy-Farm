@@ -264,7 +264,6 @@ local isResettingFromGun = false
 local attackedTargets = {}
 local isMurdererLoopRunning = false
 local isResettingPlayer = false
-local cachedMurdererName = nil
 
 local customResetDuration = 0.35
 local resetStartStuds = 3.5
@@ -574,14 +573,6 @@ local function getPlayerData()
 	return myRole, murdererPlayerName, table.concat(parts, "|")
 end
 
-local function isWhitelistedMurdererActive()
-	if not cachedMurdererName or cachedMurdererName == "" then
-		return false
-	end
-	local murdererPlayer = Players:FindFirstChild(cachedMurdererName)
-	return murdererPlayer ~= nil and isWhitelisted(murdererPlayer)
-end
-
 local function getKnife()
 	local containers = { LP.Character, LP:FindFirstChildOfClass("Backpack") }
 	for _, container in ipairs(containers) do
@@ -784,7 +775,6 @@ end
 
 local function resetPlayer(TargetPlayer)
 	if isResettingPlayer then return false end
-	if isWhitelistedMurdererActive() then return false end
 	if not TargetPlayer then return false end
 	if TargetPlayer == LP then return false end
 	if isWhitelisted(TargetPlayer) then return false end
@@ -825,7 +815,7 @@ local function resetPlayer(TargetPlayer)
 
 	local conn
 	conn = RunService.Heartbeat:Connect(function()
-		if isWhitelistedMurdererActive() or tick() - startTime > customResetDuration or not TargetPlayer.Character or not TRootPart.Parent then
+		if tick() - startTime > customResetDuration or not TargetPlayer.Character or not TRootPart.Parent then
 			Workspace.FallenPartsDestroyHeight = previousDestroyHeight
 			if bv.Parent then bv:Destroy() end
 			if bg.Parent then bg:Destroy() end
@@ -870,12 +860,8 @@ end
 --------------------------------------------------------------------------------
 task.spawn(function()
 	while task.wait(0.05) do
-		local myRole, murdererName = getPlayerData()
-		if murdererName ~= nil then
-			cachedMurdererName = murdererName
-		end
-
-		if myRole == "Murderer" or isWhitelistedMurdererActive() then
+		local myRole = select(1, getPlayerData())
+		if myRole == "Murderer" then
 			setBotState("AFK", STATUS_GREEN)
 		else
 			isMurdererLoopRunning = false
@@ -885,7 +871,6 @@ task.spawn(function()
 
 			if hum and hum.Health > 0 and not isResettingPlayer then
 				for _, p in ipairs(Players:GetPlayers()) do
-					if isWhitelistedMurdererActive() then break end
 					if p ~= LP and not isWhitelisted(p) then
 						local tRoot = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 						if tRoot then
@@ -897,7 +882,6 @@ task.spawn(function()
 				end
 			elseif char then
 				for _, p in ipairs(Players:GetPlayers()) do
-					if isWhitelistedMurdererActive() then break end
 					if p ~= LP and not isWhitelisted(p) then
 						local tRoot = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 						local myRoot = char:FindFirstChild("HumanoidRootPart")
@@ -930,10 +914,7 @@ task.spawn(function()
 	while task.wait(1) do
 		if tick() - scriptLoadTime > INITIAL_LOAD_DELAY then
 			pcall(function()
-				local myRole, murdererName, roundIdentifier = getPlayerData()
-				if murdererName ~= nil then
-					cachedMurdererName = murdererName
-				end
+				local myRole, _, roundIdentifier = getPlayerData()
 				if not myRole then return end
 				if roundIdentifier ~= lastRoundIdentifier then
 					lastRoundIdentifier = roundIdentifier
