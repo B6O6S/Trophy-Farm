@@ -40,7 +40,7 @@ local WHITELIST_EXACT = {
 	[3260063925] = true, -- saadrkl
 }
 
--- Prefix accounts (can get killed by murderer)
+-- Prefix accounts (can get killed by murderer, do NOT stop resetting if murderer)
 local WHITELIST_PREFIXES = {
 	"altb6",
 	"froos",
@@ -138,17 +138,17 @@ end
 local function forceJoinJobId(targetJobId, reason)
 	local cleanedJobId = tostring(targetJobId or ""):gsub("^%s+", ""):gsub("%s+$", "")
 	if cleanedJobId == "" then
-		setGuiStatus("Enter a JobId", STATUS_RED)
+		setGuiStatus("Enter JobId", STATUS_RED)
 		return false
 	end
 	if rejoiningSameServer or isTeleportingOut then
-		setGuiStatus("Teleport busy...", Color3.fromRGB(251, 191, 36))
+		setGuiStatus("Busy...", Color3.fromRGB(251, 191, 36))
 		return false
 	end
 
 	rejoiningSameServer = true
 	rejoinAttempts = 0
-	setGuiStatus("Joining JobId...", Color3.fromRGB(96, 165, 250))
+	setGuiStatus("Joining...", Color3.fromRGB(96, 165, 250))
 
 	task.spawn(function()
 		queueSelfOnTeleport()
@@ -156,7 +156,7 @@ local function forceJoinJobId(targetJobId, reason)
 			rejoinAttempts += 1
 			local ok = teleportToJobIdOnce(cleanedJobId)
 			setGuiStatus(
-				(ok and "Joining " or "Retry ") .. rejoinAttempts .. "/" .. MAX_REJOIN_ATTEMPTS,
+				(ok and "Join " or "Retry ") .. rejoinAttempts .. "/" .. MAX_REJOIN_ATTEMPTS,
 				ok and Color3.fromRGB(96, 165, 250) or Color3.fromRGB(251, 191, 36)
 			)
 
@@ -166,7 +166,7 @@ local function forceJoinJobId(targetJobId, reason)
 		end
 		rejoiningSameServer = false
 		isTeleportingOut = false
-		setGuiStatus("Join timed out", STATUS_RED)
+		setGuiStatus("Timed out", STATUS_RED)
 	end)
 
 	return true
@@ -184,7 +184,7 @@ if not getgenv or not getgenv().ZanwahSameServerRejoinConnected then
 
 	GuiService.ErrorMessageChanged:Connect(function(msg)
 		if msg and msg ~= "" then
-			setGuiStatus("Error: " .. msg, STATUS_RED)
+			setGuiStatus("Error", STATUS_RED)
 			task.wait(1)
 			forceRejoinSameServer(msg)
 		end
@@ -193,7 +193,7 @@ if not getgenv or not getgenv().ZanwahSameServerRejoinConnected then
 	TeleportService.TeleportInitFailed:Connect(function(tpPlayer, teleportResult, errorMessage)
 		if tpPlayer == LP then
 			isTeleportingOut = false
-			setGuiStatus("TP failed, retrying...", Color3.fromRGB(251, 191, 36))
+			setGuiStatus("Retrying...", Color3.fromRGB(251, 191, 36))
 			task.wait(1)
 			forceRejoinSameServer(tostring(teleportResult) .. " " .. tostring(errorMessage))
 		end
@@ -264,6 +264,7 @@ local isResettingFromGun = false
 local attackedTargets = {}
 local isMurdererLoopRunning = false
 local isResettingPlayer = false
+local cachedMurdererName = nil
 
 local customResetDuration = 0.35
 local resetStartStuds = 3.5
@@ -369,7 +370,7 @@ LP.CharacterAdded:Connect(function()
 end)
 
 --------------------------------------------------------------------------------
--- DISPLAY NAME UI + JOBID JOIN (NOT DRAGGABLE)
+-- DISPLAY NAME UI + JOBID JOIN (COMPACT & NOT DRAGGABLE)
 --------------------------------------------------------------------------------
 pcall(function()
 	local suffix = LP.Name:match("_(.+)$")
@@ -392,8 +393,8 @@ screenGuiName.Parent = playerGui
 
 local panel = Instance.new("Frame")
 panel.Name = "ControlPanel"
-panel.Size = UDim2.new(0, 320, 0, 100)
-panel.Position = UDim2.new(0.5, -160, 0, 12)
+panel.Size = UDim2.new(0, 258, 0, 76)
+panel.Position = UDim2.new(0.5, -129, 0, 10)
 panel.BackgroundColor3 = Color3.fromRGB(16, 19, 26)
 panel.BackgroundTransparency = 0.08
 panel.BorderSizePixel = 0
@@ -401,37 +402,37 @@ panel.Active = false
 panel.Parent = screenGuiName
 
 local panelCorner = Instance.new("UICorner")
-panelCorner.CornerRadius = UDim.new(0, 12)
+panelCorner.CornerRadius = UDim.new(0, 10)
 panelCorner.Parent = panel
 
 local panelStroke = Instance.new("UIStroke")
 panelStroke.Color = Color3.fromRGB(63, 74, 97)
-panelStroke.Thickness = 1.2
+panelStroke.Thickness = 1
 panelStroke.Parent = panel
 
 local header = Instance.new("Frame")
 header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, 42)
+header.Size = UDim2.new(1, 0, 0, 32)
 header.BackgroundColor3 = Color3.fromRGB(24, 29, 39)
 header.BackgroundTransparency = 0.1
 header.BorderSizePixel = 0
 header.Parent = panel
 
 local headerCorner = Instance.new("UICorner")
-headerCorner.CornerRadius = UDim.new(0, 12)
+headerCorner.CornerRadius = UDim.new(0, 10)
 headerCorner.Parent = header
 
 local headerFix = Instance.new("Frame")
-headerFix.Size = UDim2.new(1, 0, 0, 12)
-headerFix.Position = UDim2.new(0, 0, 1, -12)
+headerFix.Size = UDim2.new(1, 0, 0, 10)
+headerFix.Position = UDim2.new(0, 0, 1, -10)
 headerFix.BackgroundColor3 = Color3.fromRGB(24, 29, 39)
 headerFix.BackgroundTransparency = 0.1
 headerFix.BorderSizePixel = 0
 headerFix.Parent = header
 
 local statusDot = Instance.new("Frame")
-statusDot.Size = UDim2.new(0, 9, 0, 9)
-statusDot.Position = UDim2.new(0, 12, 0.5, -4)
+statusDot.Size = UDim2.new(0, 7, 0, 7)
+statusDot.Position = UDim2.new(0, 10, 0.5, -3)
 statusDot.BackgroundColor3 = STATUS_GREEN
 statusDot.BorderSizePixel = 0
 statusDot.Parent = header
@@ -442,11 +443,11 @@ dotCorner.Parent = statusDot
 
 local textLabel = Instance.new("TextLabel")
 textLabel.Name = "NameLabel"
-textLabel.Size = UDim2.new(1, -128, 1, 0)
-textLabel.Position = UDim2.new(0, 28, 0, 0)
+textLabel.Size = UDim2.new(1, -104, 1, 0)
+textLabel.Position = UDim2.new(0, 22, 0, 0)
 textLabel.BackgroundTransparency = 1
 textLabel.TextColor3 = Color3.fromRGB(243, 244, 246)
-textLabel.TextSize = 16
+textLabel.TextSize = 13
 textLabel.TextXAlignment = Enum.TextXAlignment.Left
 textLabel.TextTruncate = Enum.TextTruncate.AtEnd
 textLabel.Font = Enum.Font.GothamBold
@@ -455,44 +456,44 @@ textLabel.Parent = header
 
 local statusLabel = Instance.new("TextLabel")
 statusLabel.Name = "StatusLabel"
-statusLabel.Size = UDim2.new(0, 96, 0, 22)
-statusLabel.Position = UDim2.new(1, -104, 0.5, -11)
+statusLabel.Size = UDim2.new(0, 78, 0, 18)
+statusLabel.Position = UDim2.new(1, -84, 0.5, -9)
 statusLabel.BackgroundColor3 = Color3.fromRGB(34, 42, 56)
 statusLabel.TextColor3 = STATUS_GREEN
-statusLabel.TextSize = 11
+statusLabel.TextSize = 10
 statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
 statusLabel.Font = Enum.Font.GothamBold
 statusLabel.Text = "AFK"
 statusLabel.Parent = header
 
 local statusCorner = Instance.new("UICorner")
-statusCorner.CornerRadius = UDim.new(0, 6)
+statusCorner.CornerRadius = UDim.new(0, 5)
 statusCorner.Parent = statusLabel
 
 local row = Instance.new("Frame")
 row.Name = "JobIdRow"
-row.Size = UDim2.new(1, -24, 0, 36)
-row.Position = UDim2.new(0, 12, 0, 52)
+row.Size = UDim2.new(1, -16, 0, 28)
+row.Position = UDim2.new(0, 8, 0, 40)
 row.BackgroundTransparency = 1
 row.Parent = panel
 
 local jobInput = Instance.new("TextBox")
 jobInput.Name = "JobIdInput"
-jobInput.Size = UDim2.new(1, -102, 1, 0)
+jobInput.Size = UDim2.new(1, -68, 1, 0)
 jobInput.Position = UDim2.new(0, 0, 0, 0)
 jobInput.BackgroundColor3 = Color3.fromRGB(10, 12, 17)
 jobInput.TextColor3 = Color3.fromRGB(229, 231, 235)
 jobInput.PlaceholderColor3 = Color3.fromRGB(107, 114, 128)
-jobInput.PlaceholderText = "Paste Server JobId..."
+jobInput.PlaceholderText = "JobId..."
 jobInput.Text = ""
 jobInput.ClearTextOnFocus = true
-jobInput.TextSize = 12
+jobInput.TextSize = 11
 jobInput.Font = Enum.Font.Code
 jobInput.TextXAlignment = Enum.TextXAlignment.Left
 jobInput.Parent = row
 
 local inputCorner = Instance.new("UICorner")
-inputCorner.CornerRadius = UDim.new(0, 8)
+inputCorner.CornerRadius = UDim.new(0, 6)
 inputCorner.Parent = jobInput
 
 local inputStroke = Instance.new("UIStroke")
@@ -501,24 +502,24 @@ inputStroke.Thickness = 1
 inputStroke.Parent = jobInput
 
 local inputPad = Instance.new("UIPadding")
-inputPad.PaddingLeft = UDim.new(0, 8)
-inputPad.PaddingRight = UDim.new(0, 8)
+inputPad.PaddingLeft = UDim.new(0, 6)
+inputPad.PaddingRight = UDim.new(0, 6)
 inputPad.Parent = jobInput
 
 local joinBtn = Instance.new("TextButton")
 joinBtn.Name = "JoinButton"
-joinBtn.Size = UDim2.new(0, 94, 1, 0)
-joinBtn.Position = UDim2.new(1, -94, 0, 0)
+joinBtn.Size = UDim2.new(0, 62, 1, 0)
+joinBtn.Position = UDim2.new(1, -62, 0, 0)
 joinBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
 joinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-joinBtn.TextSize = 12
+joinBtn.TextSize = 11
 joinBtn.Font = Enum.Font.GothamBold
 joinBtn.Text = "Join"
 joinBtn.AutoButtonColor = true
 joinBtn.Parent = row
 
 local joinCorner = Instance.new("UICorner")
-joinCorner.CornerRadius = UDim.new(0, 8)
+joinCorner.CornerRadius = UDim.new(0, 6)
 joinCorner.Parent = joinBtn
 
 setGuiStatus = function(text, color)
@@ -571,6 +572,14 @@ local function getPlayerData()
 
 	table.sort(parts)
 	return myRole, murdererPlayerName, table.concat(parts, "|")
+end
+
+local function isExactWhitelistedMurdererActive()
+	if not cachedMurdererName or cachedMurdererName == "" then
+		return false
+	end
+	local murdererPlayer = Players:FindFirstChild(cachedMurdererName)
+	return murdererPlayer ~= nil and isExactWhitelisted(murdererPlayer)
 end
 
 local function getKnife()
@@ -775,6 +784,7 @@ end
 
 local function resetPlayer(TargetPlayer)
 	if isResettingPlayer then return false end
+	if isExactWhitelistedMurdererActive() then return false end
 	if not TargetPlayer then return false end
 	if TargetPlayer == LP then return false end
 	if isWhitelisted(TargetPlayer) then return false end
@@ -815,7 +825,7 @@ local function resetPlayer(TargetPlayer)
 
 	local conn
 	conn = RunService.Heartbeat:Connect(function()
-		if tick() - startTime > customResetDuration or not TargetPlayer.Character or not TRootPart.Parent then
+		if isExactWhitelistedMurdererActive() or tick() - startTime > customResetDuration or not TargetPlayer.Character or not TRootPart.Parent then
 			Workspace.FallenPartsDestroyHeight = previousDestroyHeight
 			if bv.Parent then bv:Destroy() end
 			if bg.Parent then bg:Destroy() end
@@ -860,8 +870,12 @@ end
 --------------------------------------------------------------------------------
 task.spawn(function()
 	while task.wait(0.05) do
-		local myRole = select(1, getPlayerData())
-		if myRole == "Murderer" then
+		local myRole, murdererName = getPlayerData()
+		if murdererName ~= nil then
+			cachedMurdererName = murdererName
+		end
+
+		if myRole == "Murderer" or isExactWhitelistedMurdererActive() then
 			setBotState("AFK", STATUS_GREEN)
 		else
 			isMurdererLoopRunning = false
@@ -871,6 +885,7 @@ task.spawn(function()
 
 			if hum and hum.Health > 0 and not isResettingPlayer then
 				for _, p in ipairs(Players:GetPlayers()) do
+					if isExactWhitelistedMurdererActive() then break end
 					if p ~= LP and not isWhitelisted(p) then
 						local tRoot = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 						if tRoot then
@@ -882,6 +897,7 @@ task.spawn(function()
 				end
 			elseif char then
 				for _, p in ipairs(Players:GetPlayers()) do
+					if isExactWhitelistedMurdererActive() then break end
 					if p ~= LP and not isWhitelisted(p) then
 						local tRoot = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 						local myRoot = char:FindFirstChild("HumanoidRootPart")
@@ -914,7 +930,10 @@ task.spawn(function()
 	while task.wait(1) do
 		if tick() - scriptLoadTime > INITIAL_LOAD_DELAY then
 			pcall(function()
-				local myRole, _, roundIdentifier = getPlayerData()
+				local myRole, murdererName, roundIdentifier = getPlayerData()
+				if murdererName ~= nil then
+					cachedMurdererName = murdererName
+				end
 				if not myRole then return end
 				if roundIdentifier ~= lastRoundIdentifier then
 					lastRoundIdentifier = roundIdentifier
