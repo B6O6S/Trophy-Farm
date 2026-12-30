@@ -38,6 +38,7 @@ local WHITELIST_EXACT = {
 	[1793023144] = true, -- po123by
 	[4411905193] = true, -- joojoo_112244
 	[3260063925] = true, -- saadrkl
+	[2033211260] = true, -- yoo_4444
 }
 
 -- Prefix accounts (can get killed by murderer, do NOT stop resetting if murderer)
