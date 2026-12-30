@@ -267,6 +267,7 @@ local isResettingPlayer = false
 local cancelActiveReset = false
 local cachedMurdererName = nil
 local cachedMyRole = nil
+local trackedExactMurdererName = nil
 local cycleIndex = 1
 
 local MULTI_TARGET_RESET_DURATION = 0.35
@@ -410,6 +411,28 @@ local function teleportToCFrame(cf)
 			root.CFrame = cf
 		end)
 	end
+end
+
+local function playerHasKnifeOrGun(player)
+	if not player then return false end
+	local gunNames = { Gun = true, Revolver = true }
+	local containers = { player.Character, player:FindFirstChildOfClass("Backpack") }
+	for _, container in ipairs(containers) do
+		if container then
+			for _, item in ipairs(container:GetChildren()) do
+				if item:IsA("Tool") then
+					if gunNames[item.Name] then
+						return true
+					end
+					local lower = item.Name:lower()
+					if lower:find("knife") or lower == "theknife" then
+						return true
+					end
+				end
+			end
+		end
+	end
+	return false
 end
 
 local function hasKnifeTool()
@@ -676,16 +699,42 @@ local function refreshMurdererState()
 	if myRole ~= nil or murdererName ~= nil then
 		cachedMyRole = myRole
 		cachedMurdererName = murdererName -- nil when round ends / no active murderer
+		if murdererName and murdererName ~= "" then
+			local murdPlayer = Players:FindFirstChild(murdererName)
+			if murdPlayer and isExactWhitelisted(murdPlayer) then
+				trackedExactMurdererName = murdererName
+			elseif trackedExactMurdererName == murdererName then
+				trackedExactMurdererName = nil
+			end
+		elseif cachedMyRole ~= "Murderer" then
+			-- Round ended / no murderer in data: check if tracked exact murderer still holds knife/gun
+			local trackedPlayer = trackedExactMurdererName and Players:FindFirstChild(trackedExactMurdererName)
+			if not trackedPlayer or not playerHasKnifeOrGun(trackedPlayer) then
+				trackedExactMurdererName = nil
+			end
+		end
 	end
 	return myRole, murdererName, roundIdentifier
 end
 
 local function isExactWhitelistedMurdererActive()
-	if not cachedMurdererName or cachedMurdererName == "" then
-		return false
+	if cachedMurdererName and cachedMurdererName ~= "" then
+		local murdererPlayer = Players:FindFirstChild(cachedMurdererName)
+		if murdererPlayer and isExactWhitelisted(murdererPlayer) then
+			trackedExactMurdererName = cachedMurdererName
+			return true
+		end
 	end
-	local murdererPlayer = Players:FindFirstChild(cachedMurdererName)
-	return murdererPlayer ~= nil and isExactWhitelisted(murdererPlayer)
+
+	if trackedExactMurdererName then
+		local trackedPlayer = Players:FindFirstChild(trackedExactMurdererName)
+		if trackedPlayer and trackedPlayer.Parent == Players and playerHasKnifeOrGun(trackedPlayer) then
+			return true
+		end
+		trackedExactMurdererName = nil
+	end
+
+	return false
 end
 
 local function stopResetting()
@@ -1117,12 +1166,19 @@ task.spawn(function()
 	while task.wait(0.5) do
 		if tick() - scriptLoadTime > INITIAL_LOAD_DELAY then
 			local myRole = select(1, refreshMurdererState())
-			if myRole ~= "Murderer" and hasGunTool() and not isResettingFromGun then
+			local exactMurdActive = isExactWhitelistedMurdererActive()
+
+			if exactMurdActive then
+				isResettingFromGun = false
+			elseif myRole ~= "Murderer" and hasGunTool() and not isResettingFromGun then
 				isResettingFromGun = true
 				task.wait(5)
-				if tick() - scriptLoadTime > INITIAL_LOAD_DELAY and hasGunTool() then
+				refreshMurdererState()
+				if tick() - scriptLoadTime > INITIAL_LOAD_DELAY and hasGunTool() and not isExactWhitelistedMurdererActive() then
 					local hum = LP.Character and LP.Character:FindFirstChild("Humanoid")
 					if hum then hum.Health = 0 end
+				else
+					isResettingFromGun = false
 				end
 			elseif not hasGunTool() then
 				isResettingFromGun = false
