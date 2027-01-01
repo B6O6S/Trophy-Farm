@@ -18,6 +18,7 @@ local authorizedUsers = {
 	[4411905193] = true, -- joojoo_112244
 	[3260063925] = true, -- saadrkl
 	[2377696716] = true, -- yoo_4444
+	[2295402143] = true, -- Ksarazi
 }
 
 local function runUrl(url)
